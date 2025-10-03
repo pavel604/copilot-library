@@ -872,6 +872,33 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
         vscode.window.showInformationMessage(message, { modal: true });
     });
 
+    // Show storage location command
+    const showStorageLocationCommand = vscode.commands.registerCommand('copilot-library.showStorageLocation', async () => {
+        const currentStoragePath = trainingDataManager.getStoragePath();
+        const config = vscode.workspace.getConfiguration('copilotLibrary');
+        const customStoragePath = config.get<string>('storagePath', '').trim();
+        
+        const message = customStoragePath 
+            ? `Training data is stored in custom location:\n${currentStoragePath}\n\nTo change this, modify the 'copilotLibrary.storagePath' setting.`
+            : `Training data is stored in default extension storage:\n${currentStoragePath}\n\nTo use a cloud-synced folder, set the 'copilotLibrary.storagePath' setting.`;
+        
+        const action = await vscode.window.showInformationMessage(
+            message, 
+            { modal: true },
+            'Open Settings',
+            'Open Storage Folder',
+            'Refresh Storage'
+        );
+        
+        if (action === 'Open Settings') {
+            await vscode.commands.executeCommand('workbench.action.openSettings', 'copilotLibrary.storagePath');
+        } else if (action === 'Open Storage Folder') {
+            await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(currentStoragePath), { forceNewWindow: true });
+        } else if (action === 'Refresh Storage') {
+            await trainingDataManager.handleStoragePathChange();
+        }
+    });
+
 
 
     // Register all commands and providers
@@ -899,6 +926,7 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
         advancedSearchCommand,
         findSimilarCommand,
         searchStatsCommand,
+        showStorageLocationCommand,
         treeView,
         tabViewRegistration,
         // Dispose chat participant when extension deactivates
@@ -907,9 +935,14 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
 
     // Register configuration change listener
     context.subscriptions.push(
-        vscode.workspace.onDidChangeConfiguration(e => {
+        vscode.workspace.onDidChangeConfiguration(async e => {
             if (e.affectsConfiguration('copilotLibrary')) {
-                // Handle configuration changes
+                // Handle storage path changes
+                if (e.affectsConfiguration('copilotLibrary.storagePath')) {
+                    await trainingDataManager.handleStoragePathChange();
+                }
+                
+                // Handle chat participant configuration changes
                 if (e.affectsConfiguration('copilotLibrary.copilot.chatParticipant')) {
                     copilotChatProvider.updateConfiguration();
                 }

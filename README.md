@@ -5,11 +5,9 @@ Augment GitHub Copilot with custom domain knowledge. Improve generic code model 
 ## Features
 
 - Collect code examples/files with prompt, incorrect/correct responses, and explanations
-- Multi-file support for complex code examples
 - Configurable metadata fields (languages, frameworks, topics, or add custom via settings)
 - View, sort, search by **folder**, **language** or **metadata fields**
 - Export to JSONL format optimized for model training
-- Access your samples right from GitHub Copilot chat (Check out [this readme](https://https://github.com/pavel604/copilot-library/blob/main/docs/COPILOT_INTEGRATION.md) for complete Copilot integration guide)
 
 ## Installation
 
@@ -19,6 +17,12 @@ Augment GitHub Copilot with custom domain knowledge. Improve generic code model 
 4. Run the command `Extensions: Install from VSIX...`
 5. Select the downloaded `.vsix` file
 6. Reload VS Code when prompted
+
+## Configuration
+
+- Configure storage location - Store your data in [cloud-synced folders](https://https://github.com/pavel604/copilot-library/blob/main/docs/STORAGE_CONFIGURATION.md) (OneDrive, Google Drive, etc.) Default location is extension storage folder
+- Configure GitHub Copilot chat integrations (Check out [this readme](https://https://github.com/pavel604/copilot-library/blob/main/docs/COPILOT_INTEGRATION.md) for complete Copilot integration guide)
+
 
 
 ## Usage

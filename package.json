@@ -129,6 +129,11 @@
         "command": "copilot-library.searchStats",
         "title": "Search Statistics",
         "icon": "$(graph-line)"
+      },
+      {
+        "command": "copilot-library.showStorageLocation",
+        "title": "Show Storage Location",
+        "icon": "$(folder)"
       }
     ],
     "submenus": [
@@ -288,6 +293,11 @@
     "configuration": {
       "title": "Copilot Library",
       "properties": {
+        "copilotLibrary.storagePath": {
+          "type": "string",
+          "default": "",
+          "description": "Custom path for storing training records and configuration files. Leave empty to use the default extension storage. Supports workspace variables like ${workspaceFolder} and absolute paths to cloud-synced folders."
+        },
         "copilotLibrary.datasetPath": {
           "type": "string",
           "default": "${workspaceFolder}/training-dataset",

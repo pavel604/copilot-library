@@ -120,30 +120,177 @@ export class FolderPathUtils {
 export class TrainingDataManager {
     private trainingRecords: TrainingRecord[] = [];
     private folders: string[] = []; // Track explicitly created folders (including empty ones)
-    private readonly storageUri: vscode.Uri;
-    private readonly trainingDataFile: string;
-    private readonly configFile: string;
-    private readonly foldersFile: string;
+    private storageUri: vscode.Uri;
+    private trainingDataFile: string;
+    private configFile: string;
+    private foldersFile: string;
     private config!: TrainingDatasetConfig;
     private readonly fileWatchers: vscode.FileSystemWatcher[] = [];
     private isReloading: boolean = false; // Prevent circular reloads
     private lastSaveTimestamp: number = 0; // Track our own saves
+    private currentStoragePath: string; // Track current storage path for migration detection
+    private readonly context: vscode.ExtensionContext; // Store context for path resolution
     
     // Event emitter for external data changes
     private readonly _onDataChanged: vscode.EventEmitter<DataChangeEventType> = new vscode.EventEmitter<DataChangeEventType>();
     public readonly onDataChanged: vscode.Event<DataChangeEventType> = this._onDataChanged.event;
 
+    /** Resolves the storage path from configuration, falling back to global storage if not specified */
+    private resolveStoragePath(context: vscode.ExtensionContext): string {
+        const config = vscode.workspace.getConfiguration('copilotLibrary');
+        const customStoragePath = config.get<string>('storagePath', '').trim();
+        
+        if (customStoragePath) {
+            // Handle workspace folder variables
+            const workspaceFolders = vscode.workspace.workspaceFolders;
+            if (workspaceFolders && workspaceFolders.length > 0) {
+                const resolvedPath = customStoragePath.replace('${workspaceFolder}', workspaceFolders[0].uri.fsPath);
+                return path.resolve(resolvedPath);
+            } else if (path.isAbsolute(customStoragePath)) {
+                // Use absolute path as-is for cloud-synced folders
+                return customStoragePath;
+            } else {
+                // Fallback to global storage if workspace variables can't be resolved
+                console.warn('Custom storage path contains workspace variables but no workspace is open. Falling back to default storage.');
+                return context.globalStorageUri.fsPath;
+            }
+        }
+        
+        // Default: use global storage
+        return context.globalStorageUri.fsPath;
+    }
+
     constructor(context: vscode.ExtensionContext) {
-        this.storageUri = context.globalStorageUri;
-        this.trainingDataFile = path.join(this.storageUri.fsPath, 'training-records.json');
-        this.configFile = path.join(this.storageUri.fsPath, 'extension-config.json');
-        this.foldersFile = path.join(this.storageUri.fsPath, 'folders.json');
+        this.context = context;
+        const resolvedStoragePath = this.resolveStoragePath(context);
+        this.currentStoragePath = resolvedStoragePath;
+        this.storageUri = vscode.Uri.file(resolvedStoragePath);
+        this.trainingDataFile = path.join(resolvedStoragePath, 'training-records.json');
+        this.configFile = path.join(resolvedStoragePath, 'extension-config.json');
+        this.foldersFile = path.join(resolvedStoragePath, 'folders.json');
         
         this.ensureStorageExistsSync();
         this.loadConfiguration();
         this.loadTrainingRecords();
         this.loadFolders();
         this.setupFileWatchers(context);
+    }
+
+    /** Migrates data from old storage location to new storage location if needed */
+    public async migrateStorageLocation(oldStoragePath: string, newStoragePath: string): Promise<boolean> {
+        if (oldStoragePath === newStoragePath) {
+            return false; // No migration needed
+        }
+
+        const oldTrainingRecordsFile = path.join(oldStoragePath, 'training-records.json');
+        const oldConfigFile = path.join(oldStoragePath, 'extension-config.json');
+        const oldFoldersFile = path.join(oldStoragePath, 'folders.json');
+
+        const newTrainingRecordsFile = path.join(newStoragePath, 'training-records.json');
+        const newConfigFile = path.join(newStoragePath, 'extension-config.json');
+        const newFoldersFile = path.join(newStoragePath, 'folders.json');
+
+        let migrated = false;
+
+        try {
+            // Ensure new storage directory exists
+            if (!fs.existsSync(newStoragePath)) {
+                fs.mkdirSync(newStoragePath, { recursive: true });
+            }
+
+            // Migrate training records
+            if (fs.existsSync(oldTrainingRecordsFile) && !fs.existsSync(newTrainingRecordsFile)) {
+                fs.copyFileSync(oldTrainingRecordsFile, newTrainingRecordsFile);
+                migrated = true;
+            }
+
+            // Migrate config
+            if (fs.existsSync(oldConfigFile) && !fs.existsSync(newConfigFile)) {
+                fs.copyFileSync(oldConfigFile, newConfigFile);
+                migrated = true;
+            }
+
+            // Migrate folders
+            if (fs.existsSync(oldFoldersFile) && !fs.existsSync(newFoldersFile)) {
+                fs.copyFileSync(oldFoldersFile, newFoldersFile);
+                migrated = true;
+            }
+
+            if (migrated) {
+                vscode.window.showInformationMessage(
+                    `Training data migrated to new storage location: ${newStoragePath}`
+                );
+            }
+
+        } catch (error) {
+            console.error('Error migrating storage location:', error);
+            vscode.window.showErrorMessage(
+                `Failed to migrate training data to new storage location: ${error}`
+            );
+        }
+
+        return migrated;
+    }
+
+    /** Handles storage path configuration changes and performs migration if needed */
+    public async handleStoragePathChange(): Promise<void> {
+        try {
+            const newStoragePath = this.resolveStoragePath(this.context);
+            
+            if (newStoragePath !== this.currentStoragePath) {
+                console.log(`Storage path changed from ${this.currentStoragePath} to ${newStoragePath}`);
+                
+                // Perform migration
+                const migrated = await this.migrateStorageLocation(this.currentStoragePath, newStoragePath);
+                
+                if (migrated || !fs.existsSync(path.join(this.currentStoragePath, 'training-records.json'))) {
+                    // Update internal paths to new location
+                    this.currentStoragePath = newStoragePath;
+                    this.storageUri = vscode.Uri.file(newStoragePath); // Update storageUri
+                    this.trainingDataFile = path.join(newStoragePath, 'training-records.json');
+                    this.configFile = path.join(newStoragePath, 'extension-config.json');
+                    this.foldersFile = path.join(newStoragePath, 'folders.json');
+                    
+                    // Ensure new storage directory exists
+                    this.ensureStorageExistsSync();
+                    
+                    // Reload data from new location
+                    this.loadConfiguration();
+                    this.loadTrainingRecords();
+                    this.loadFolders();
+                    
+                    // Update file watchers to watch new location
+                    this.disposeFileWatchers();
+                    this.setupFileWatchers(this.context);
+                    
+                    // Notify listeners of data change
+                    this._onDataChanged.fire('records');
+                    this._onDataChanged.fire('config');
+                    this._onDataChanged.fire('folders');
+                    
+                    vscode.window.showInformationMessage(
+                        `Training data location updated to: ${newStoragePath}${migrated ? ' (data migrated)' : ''}`
+                    );
+                } else {
+                    // Migration failed or was not needed, but path changed - warn user
+                    console.warn('Storage path changed but migration was not performed');
+                    vscode.window.showWarningMessage(
+                        `Storage path changed to ${newStoragePath}, but existing data could not be migrated. Please manually copy your training data if needed.`
+                    );
+                }
+            }
+        } catch (error) {
+            console.error('Error handling storage path change:', error);
+            vscode.window.showErrorMessage(
+                `Failed to handle storage path change: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+        }
+    }
+
+    /** Disposes all file watchers */
+    private disposeFileWatchers(): void {
+        this.fileWatchers.forEach(watcher => watcher.dispose());
+        this.fileWatchers.length = 0; // Clear the array
     }
 
     /** Synchronously creates the storage directory if it doesn't exist */
@@ -350,6 +497,11 @@ export class TrainingDataManager {
     private async reloadTrainingRecords(): Promise<void> {
         try {
             if (!fs.existsSync(this.trainingDataFile)) {
+                // If file doesn't exist, clear local records
+                if (this.trainingRecords.length > 0) {
+                    console.log('Training records file deleted, clearing local records');
+                    this.trainingRecords = [];
+                }
                 return;
             }
 
@@ -357,8 +509,14 @@ export class TrainingDataManager {
             const diskRecords: TrainingRecord[] = JSON.parse(data);
             
             // Smart merge: preserve any unsaved local changes while incorporating external changes
+            const originalCount = this.trainingRecords.length;
             const mergedRecords = this.mergeTrainingRecords(this.trainingRecords, diskRecords);
             this.trainingRecords = mergedRecords;
+            
+            // Log sync information for debugging
+            if (originalCount !== mergedRecords.length) {
+                console.log(`Training records synchronized: ${originalCount} → ${mergedRecords.length} records`);
+            }
             
         } catch (error) {
             console.error('Error reloading training records:', error);
@@ -400,16 +558,26 @@ export class TrainingDataManager {
     /** Merges local and disk training records with intelligent conflict resolution */
     private mergeTrainingRecords(localRecords: TrainingRecord[], diskRecords: TrainingRecord[]): TrainingRecord[] {
         const merged = new Map<string, TrainingRecord>();
+        const diskRecordIds = new Set(diskRecords.map(r => r.id));
         
         // Add all disk records (they represent the latest external state)
         diskRecords.forEach(record => {
             merged.set(record.id, record);
         });
         
-        // Add local records that don't exist on disk (unsaved new records)
+        // Only add local records that don't exist on disk AND were likely created very recently
+        // This prevents deleted records from being re-added while preserving truly new local records
+        const recentThreshold = Date.now() - 30000; // 30 seconds ago
+        
         localRecords.forEach(localRecord => {
-            if (!merged.has(localRecord.id)) {
-                merged.set(localRecord.id, localRecord);
+            if (!diskRecordIds.has(localRecord.id)) {
+                // Only preserve local record if it's very recent (likely unsaved new record)
+                // or if the disk is empty (prevent data loss on empty file)
+                const recordTime = new Date(localRecord.timestamp).getTime();
+                if (diskRecords.length === 0 || recordTime > recentThreshold) {
+                    merged.set(localRecord.id, localRecord);
+                }
+                // If it's older and not on disk, it was likely deleted externally - don't preserve it
             } else {
                 // For existing records, use the one with the latest timestamp
                 const diskRecord = merged.get(localRecord.id)!;
@@ -963,7 +1131,7 @@ export class TrainingDataManager {
         }
         
         const resolvedPath = datasetPath.replace('${workspaceFolder}', workspaceFolders[0].uri.fsPath);
-        const outputDir = path.dirname(resolvedPath);
+        const outputDir = resolvedPath;
         
         // Ensure output directory exists
         if (!fs.existsSync(outputDir)) {
@@ -971,7 +1139,7 @@ export class TrainingDataManager {
         }
 
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const fileName = `training-dataset-${timestamp}.jsonl`;
+        const fileName = `${timestamp}.jsonl`;
         const filePath = path.join(outputDir, fileName);
 
         // Get records to export (filtered if needed)
@@ -1006,7 +1174,7 @@ export class TrainingDataManager {
         }
         
         const resolvedPath = datasetPath.replace('${workspaceFolder}', workspaceFolders[0].uri.fsPath);
-        const outputDir = path.dirname(resolvedPath);
+        const outputDir = resolvedPath;
         
         // Ensure output directory exists
         if (!fs.existsSync(outputDir)) {
@@ -1089,6 +1257,11 @@ export class TrainingDataManager {
     /** Returns the path to the extension config file */
     public getConfigFilePath(): string {
         return this.configFile;
+    }
+
+    /** Returns the current storage directory path */
+    public getStoragePath(): string {
+        return this.storageUri.fsPath;
     }
 
     /**
