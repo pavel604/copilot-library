@@ -1,0 +1,931 @@
+// The module 'vscode' contains the VS Code extensibility API
+// Import the module and reference it with the alias vscode in your code below
+import * as vscode from 'vscode';
+import { TrainingDataManager, TrainingRecord } from './trainingDataManager';
+import { TrainingRecordFormProvider } from './trainingRecordFormProvider';
+import { TrainingRecordTreeDataProvider, TrainingRecordTreeItem } from './snippetTreeProvider';
+import { TreeViewMode } from './trainingDataModel';
+import { TabViewProvider } from './tabViewProvider';
+import { TrainingDataSearchManager, SearchQuery, SearchMode } from './trainingDataSearchManager';
+import { SearchField } from './searchEngine';
+import { CopilotChatParticipantProvider } from './copilotChatParticipantProvider';
+
+export type SelectedCode = {
+    content: string;
+    language: string;
+    filePath: string;
+    fileName: string;
+    startLine: number;
+    endLine: number;
+};
+
+const fileNameFromPath = (filePath: string): string => {
+    return filePath.split(/[\\/]/).pop() || 'untitled';
+};
+
+export const createSelectedCode = (
+    document: Pick<vscode.TextDocument, 'languageId' | 'fileName'>,
+    content: string,
+    startLine: number,
+    endLine: number
+): SelectedCode | undefined => {
+    if (!content.trim()) {
+        return undefined;
+    }
+
+    return {
+        content,
+        language: document.languageId,
+        filePath: document.fileName,
+        fileName: fileNameFromPath(document.fileName),
+        startLine,
+        endLine
+    };
+};
+
+export const getSelectedCodeFromEditor = (editor: vscode.TextEditor): SelectedCode | undefined => {
+    let content = '';
+    let startLine = 1;
+    let endLine = 1;
+
+    if (!editor.selection.isEmpty) {
+        const selection = editor.selection;
+        content = editor.document.getText(selection);
+        startLine = selection.start.line + 1;
+        endLine = selection.end.line + 1;
+    } else {
+        content = editor.document.getText();
+        endLine = editor.document.lineCount;
+    }
+
+    return createSelectedCode(editor.document, content, startLine, endLine);
+};
+
+export const getSelectedCodeFromUri = async (uri: vscode.Uri): Promise<SelectedCode | undefined> => {
+    const document = await vscode.workspace.openTextDocument(uri);
+    const content = document.getText();
+    return createSelectedCode(document, content, 1, document.lineCount);
+};
+
+/** Extract URI from array argument */
+const extractUriFromArray = (arg: any[]): vscode.Uri | undefined => {
+    for (const item of arg) {
+        if (item instanceof vscode.Uri) {
+            return item;
+        }
+    }
+    return undefined;
+};
+
+/** Extract URI from object argument */
+const extractUriFromObject = (arg: object): vscode.Uri | undefined => {
+    const potential = arg as { resourceUri?: vscode.Uri; uri?: vscode.Uri };
+
+    if (potential.resourceUri instanceof vscode.Uri) {
+        return potential.resourceUri;
+    }
+
+    if (potential.uri instanceof vscode.Uri) {
+        return potential.uri;
+    }
+
+    return undefined;
+};
+
+export const extractUriFromArgs = (args: any[]): vscode.Uri | undefined => {
+    for (const arg of args) {
+        if (!arg) {
+            continue;
+        }
+
+        if (arg instanceof vscode.Uri) {
+            return arg;
+        }
+
+        if (Array.isArray(arg)) {
+            const uriFromArray = extractUriFromArray(arg);
+            if (uriFromArray) {
+                return uriFromArray;
+            }
+        } else if (typeof arg === 'object') {
+            const uriFromObject = extractUriFromObject(arg);
+            if (uriFromObject) {
+                return uriFromObject;
+            }
+        }
+    }
+
+    return undefined;
+};
+
+export const isSameUri = (left?: vscode.Uri, right?: vscode.Uri): boolean => {
+    if (!left || !right) {
+        return false;
+    }
+
+    return left.toString() === right.toString();
+};
+
+export const shouldPreferEditorSelection = (
+    editor: vscode.TextEditor | undefined,
+    resourceUri: vscode.Uri | undefined
+): boolean => {
+    return !!(editor && !editor.selection.isEmpty && (!resourceUri || isSameUri(editor.document.uri, resourceUri)));
+};
+
+// This method is called when your extension is activated
+// Your extension is activated the very first time the command is executed
+export function activate(context: vscode.ExtensionContext) {
+    try {
+        // Initialize managers and providers
+        const trainingDataManager = new TrainingDataManager(context);
+        const searchManager = new TrainingDataSearchManager(trainingDataManager);
+        
+        const copilotChatProvider = new CopilotChatParticipantProvider(trainingDataManager, searchManager);
+        
+        const formProvider = new TrainingRecordFormProvider(context, trainingDataManager);
+        const treeDataProvider = new TrainingRecordTreeDataProvider(trainingDataManager);
+
+    // Register tree view with drag and drop support
+    const treeView = vscode.window.createTreeView('snippetLibraryView', {
+        treeDataProvider: treeDataProvider,
+        showCollapseAll: true,
+        canSelectMany: true,
+        dragAndDropController: treeDataProvider
+    });
+
+    // Setup real-time synchronization: refresh tree view when data changes from other instances
+    context.subscriptions.push(
+        trainingDataManager.onDataChanged((changeType) => {
+            // Refresh tree view when data changes from external sources
+            treeDataProvider.refresh();
+            
+            // Show subtle notification to user about external changes
+            let changeTypeText: string;
+            if (changeType === 'records') {
+                changeTypeText = 'training records';
+            } else if (changeType === 'folders') {
+                changeTypeText = 'folders';
+            } else {
+                changeTypeText = 'configuration';
+            }
+            
+            // Show status bar notification about the sync
+            vscode.window.setStatusBarMessage(
+                `$(sync) Training data synchronized: ${changeTypeText} updated`,
+                3000
+            );
+            
+            // Optionally refresh any open form panels with updated folder list
+            if (changeType === 'folders') {
+                formProvider.refreshActivePanel();
+            }
+        })
+    );
+
+    // Register tab view provider
+    const tabViewProvider = new TabViewProvider(context.extensionUri, treeDataProvider);
+    const tabViewRegistration = vscode.window.registerWebviewViewProvider(
+        TabViewProvider.viewType, 
+        tabViewProvider
+    );
+
+    // Command: Add Incorrect Snippet
+    const addIncorrectSnippetCommand = vscode.commands.registerCommand('copilot-library.addIncorrectSnippet', async (...args: any[]) => {
+        const resourceUri = extractUriFromArgs(args);
+        const editor = vscode.window.activeTextEditor;
+        const preferEditorSelection = shouldPreferEditorSelection(editor, resourceUri);
+        let selectedCode: SelectedCode | undefined;
+
+        if (preferEditorSelection && editor) {
+            selectedCode = getSelectedCodeFromEditor(editor);
+        } else if (resourceUri) {
+            try {
+                selectedCode = await getSelectedCodeFromUri(resourceUri);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to read file: ${error}`);
+                return;
+            }
+        } else if (editor) {
+            selectedCode = getSelectedCodeFromEditor(editor);
+        }
+
+        // Show the comprehensive training record form with incorrect snippet pre-populated
+        await formProvider.showCreateForm(selectedCode, 'incorrect');
+    });
+
+    // Command: Add Correct Snippet
+    const addCorrectSnippetCommand = vscode.commands.registerCommand('copilot-library.addCorrectSnippet', async (...args: any[]) => {
+        const resourceUri = extractUriFromArgs(args);
+        const editor = vscode.window.activeTextEditor;
+        const preferEditorSelection = shouldPreferEditorSelection(editor, resourceUri);
+        let selectedCode: SelectedCode | undefined;
+
+        if (preferEditorSelection && editor) {
+            selectedCode = getSelectedCodeFromEditor(editor);
+        } else if (resourceUri) {
+            try {
+                selectedCode = await getSelectedCodeFromUri(resourceUri);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to read file: ${error}`);
+                return;
+            }
+        } else if (editor) {
+            selectedCode = getSelectedCodeFromEditor(editor);
+        }
+
+        // Show the comprehensive training record form with correct snippet pre-populated
+        await formProvider.showCreateForm(selectedCode, 'correct');
+    });
+
+    // Command: Add Incorrect Snippet From File (Explorer context)
+    const addIncorrectSnippetFromFileCommand = vscode.commands.registerCommand('copilot-library.addIncorrectSnippetFromFile', async (uri: vscode.Uri) => {
+        let selectedCode: SelectedCode | undefined;
+
+        if (uri?.fsPath) {
+            try {
+                selectedCode = await getSelectedCodeFromUri(uri);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to read file: ${error}`);
+                return;
+            }
+        }
+
+        // Show the comprehensive training record form with incorrect snippet pre-populated
+        await formProvider.showCreateForm(selectedCode, 'incorrect');
+    });
+
+    // Command: Add Correct Snippet From File (Explorer context)
+    const addCorrectSnippetFromFileCommand = vscode.commands.registerCommand('copilot-library.addCorrectSnippetFromFile', async (uri: vscode.Uri) => {
+        let selectedCode: SelectedCode | undefined;
+
+        if (uri?.fsPath) {
+            try {
+                selectedCode = await getSelectedCodeFromUri(uri);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to read file: ${error}`);
+                return;
+            }
+        }
+
+        // Show the comprehensive training record form with correct snippet pre-populated
+        await formProvider.showCreateForm(selectedCode, 'correct');
+    });
+
+    // Command: Add to Existing Record
+    const addToExistingRecordCommand = vscode.commands.registerCommand('copilot-library.addToExistingRecord', async (...args: any[]) => {
+        let selectedCode: SelectedCode | undefined;
+        const sourceUri = extractUriFromArgs(args);
+        const editor = vscode.window.activeTextEditor;
+        const preferEditorSelection = shouldPreferEditorSelection(editor, sourceUri);
+
+        if (preferEditorSelection && editor) {
+            selectedCode = getSelectedCodeFromEditor(editor);
+        } else if (sourceUri) {
+            try {
+                selectedCode = await getSelectedCodeFromUri(sourceUri);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to read file: ${error}`);
+                return;
+            }
+        }
+
+        if (!selectedCode && editor) {
+            selectedCode = getSelectedCodeFromEditor(editor);
+        }
+
+        if (!selectedCode) {
+            vscode.window.showErrorMessage('No code content found to add to existing record.');
+            return;
+        }
+
+        // Get all existing training records
+        const records = trainingDataManager.getTrainingRecords();
+        
+        if (records.length === 0) {
+            vscode.window.showInformationMessage('No existing training records found. Create a new record first.');
+            return;
+        }
+
+        // Group records by folder
+        const recordsByFolder: { [folder: string]: TrainingRecord[] } = {};
+        records.forEach((record: TrainingRecord) => {
+            const folder = record.folder || 'Uncategorized';
+            if (!recordsByFolder[folder]) {
+                recordsByFolder[folder] = [];
+            }
+            recordsByFolder[folder].push(record);
+        });
+
+        // Step 1: Show folder selection
+        const folderItems: vscode.QuickPickItem[] = Object.keys(recordsByFolder)
+            .sort((a, b) => a.localeCompare(b))
+            .map(folderName => ({
+                label: `📁 ${folderName}`,
+                description: `${recordsByFolder[folderName].length} record${recordsByFolder[folderName].length === 1 ? '' : 's'}`,
+                detail: folderName
+            }));
+
+        const selectedFolder = await vscode.window.showQuickPick(folderItems, {
+            placeHolder: 'Select a folder to see its training records...',
+            matchOnDescription: true
+        });
+
+        if (!selectedFolder?.detail) {
+            return;
+        }
+
+        const folderName = selectedFolder.detail;
+        const recordsInFolder = recordsByFolder[folderName];
+
+        // Step 2: Show records in the selected folder
+        const sortedRecords = [...recordsInFolder].sort((a, b) => a.name.localeCompare(b.name));
+        const recordItems: vscode.QuickPickItem[] = sortedRecords
+            .map(record => ({
+                label: record.name,
+                description: record.description || '',
+                detail: `${Object.keys(record.correct_response?.files || {}).length} valid, ${Object.keys(record.incorrect_response?.files || {}).length} invalid responses`,
+                // Store record data in the item
+                data: record
+            } as any));
+
+        const selectedItem = await vscode.window.showQuickPick(recordItems, {
+            placeHolder: `Select a training record from "${folderName}" to add the code to...`,
+            matchOnDescription: true,
+            matchOnDetail: true
+        });
+
+        if (!selectedItem || !(selectedItem as any).data) {
+            return;
+        }
+
+        const selectedRecord = (selectedItem as any).data as TrainingRecord;
+
+        // Show QuickPick to choose between valid/invalid response
+        const responseTypeItems: vscode.QuickPickItem[] = [
+            {
+                label: '✅ Add as Valid Response',
+                description: 'Add this code as an example of what the model SHOULD generate',
+                detail: 'correct'
+            },
+            {
+                label: '❌ Add as Invalid Response', 
+                description: 'Add this code as an example of what the model should NOT generate',
+                detail: 'incorrect'
+            }
+        ];
+
+        const responseChoice = await vscode.window.showQuickPick(responseTypeItems, {
+            placeHolder: 'How should this code be added to the training record?'
+        });
+
+        if (!responseChoice) {
+            return;
+        }
+
+        const responseType = responseChoice.detail as 'correct' | 'incorrect';
+
+        // Load the existing record into the form for editing with automatic code addition
+        await formProvider.showEditForm(selectedRecord);
+        
+        // Automatically add the selected code snippet to the form after it loads
+        setTimeout(() => {
+            formProvider.addCodeToCurrentForm(selectedCode, responseType);
+        }, 1000); // Give the form time to fully load
+    });
+
+    // Command: Show Training Records
+    const showRecordsCommand = vscode.commands.registerCommand('copilot-library.showSnippets', () => {
+        vscode.commands.executeCommand('workbench.view.explorer');
+        vscode.commands.executeCommand('snippetLibraryView.focus');
+    });
+
+    // Command: Export Training Dataset
+    const exportCommand = vscode.commands.registerCommand('copilot-library.exportToJsonl', async () => {
+        try {
+            // Check if we're in tag search mode and should export filtered results
+            let filePath: string;
+            const currentViewMode = treeDataProvider.getCurrentViewMode();
+            
+            if (currentViewMode === TreeViewMode.TagSearch) {
+                // Get filtered records from tree data provider
+                const filteredRecords = treeDataProvider.getFilteredRecords();
+                
+                if (filteredRecords.length === 0) {
+                    vscode.window.showWarningMessage('No records match the current search criteria. Nothing to export.');
+                    return;
+                }
+                
+                // Confirm export of filtered results
+                const userChoice = await vscode.window.showInformationMessage(
+                    `Export ${filteredRecords.length} filtered record(s) from tag search?`,
+                    { modal: true },
+                    'Export Filtered',
+                    'Export All Records'
+                );
+                
+                if (userChoice === 'Export Filtered') {
+                    filePath = await trainingDataManager.exportFilteredRecords(filteredRecords);
+                } else if (userChoice === 'Export All Records') {
+                    filePath = await trainingDataManager.exportToJsonl();
+                } else {
+                    // User cancelled
+                    return;
+                }
+            } else {
+                // Normal export - all records
+                filePath = await trainingDataManager.exportToJsonl();
+            }
+            
+            const openFile = await vscode.window.showInformationMessage(
+                `Training dataset exported to: ${filePath}`,
+                'Open File',
+                'Open Folder'
+            );
+            
+            if (openFile === 'Open File') {
+                await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(filePath));
+            } else if (openFile === 'Open Folder') {
+                const folderPath = filePath.substring(0, filePath.lastIndexOf('\\') >= 0 ? filePath.lastIndexOf('\\') : filePath.lastIndexOf('/'));
+                await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folderPath));
+            }
+        } catch (error) {
+            vscode.window.showErrorMessage(`Failed to export training dataset: ${error}`);
+        }
+    });
+
+    // Command: Refresh view
+    const refreshCommand = vscode.commands.registerCommand('copilot-library.refreshSnippets', () => {
+        treeDataProvider.refresh();
+    });
+
+    // Command: Open Extension Config
+    const openConfigCommand = vscode.commands.registerCommand('copilot-library.openConfig', async () => {
+        try {
+            const configPath = trainingDataManager.getConfigFilePath();
+            const configUri = vscode.Uri.file(configPath);
+            
+            // Create the file if it doesn't exist
+            try {
+                await vscode.workspace.fs.stat(configUri);
+            } catch {
+                // File doesn't exist, create it with default config
+                const defaultConfig = trainingDataManager.getConfiguration();
+                const configContent = JSON.stringify(defaultConfig, null, 2);
+                await vscode.workspace.fs.writeFile(configUri, Buffer.from(configContent, 'utf8'));
+            }
+            
+            await vscode.window.showTextDocument(configUri);
+        } catch (error) {
+            vscode.window.showErrorMessage(`Failed to open extension config: ${error}`);
+        }
+    });
+
+    // Command: Show Dataset Statistics
+    const showStatsCommand = vscode.commands.registerCommand('copilot-library.showStats', () => {
+        const stats = trainingDataManager.getStats();
+        
+        const statsMessage = `
+Training Dataset Statistics:
+• Total Records: ${stats.totalRecords}
+• Languages: ${Object.keys(stats.languageDistribution).join(', ')}
+• Average Quality: ${stats.averageQuality.toFixed(1)}/5
+• Recently Added: ${stats.recentlyAdded}
+        `.trim();
+
+        vscode.window.showInformationMessage(statsMessage, 'Export Dataset', 'View Details')
+            .then(async selection => {
+                if (selection === 'Export Dataset') {
+                    vscode.commands.executeCommand('copilot-library.exportToJsonl');
+                } else if (selection === 'View Details') {
+                    // Show detailed statistics in a new document
+                    const detailedStats = JSON.stringify(stats, null, 2);
+                    const doc = await vscode.workspace.openTextDocument({
+                        content: detailedStats,
+                        language: 'json'
+                    });
+                    await vscode.window.showTextDocument(doc);
+                }
+            });
+    });
+
+    // Command: Clear all training records
+    const clearRecordsCommand = vscode.commands.registerCommand('copilot-library.clearSnippets', async () => {
+        const result = await vscode.window.showWarningMessage(
+            'Are you sure you want to clear all training records? This action cannot be undone.',
+            'Clear All',
+            'Cancel'
+        );
+        
+        if (result === 'Clear All') {
+            trainingDataManager.clear();
+            vscode.window.showInformationMessage('All training records cleared');
+        }
+    });
+
+    // Command: Open Training Record (for tree item clicks)
+    const openTrainingRecordCommand = vscode.commands.registerCommand('copilot-library.openTrainingRecord', async (record: TrainingRecord) => {
+        await formProvider.showEditForm(record);
+    });
+
+    // Command: Edit Training Record (from context menu)
+    const editTrainingRecordCommand = vscode.commands.registerCommand('copilot-library.editSnippet', async (item: TrainingRecordTreeItem) => {
+        if (item?.record) {
+            await formProvider.showEditForm(item.record);
+        }
+    });
+
+    // Command: Delete Training Record (from context menu)
+    const deleteTrainingRecordCommand = vscode.commands.registerCommand('copilot-library.deleteSnippet', async (item: TrainingRecordTreeItem) => {
+        if (item?.record) {
+            const result = await vscode.window.showWarningMessage(
+                `Are you sure you want to delete the training record "${item.record.name}"?`,
+                'Delete',
+                'Cancel'
+            );
+            
+            if (result === 'Delete') {
+                if (trainingDataManager.deleteTrainingRecord(item.record.id)) {
+                    vscode.window.showInformationMessage('Training record deleted successfully');
+                    treeDataProvider.refresh();
+                } else {
+                    vscode.window.showErrorMessage('Failed to delete training record');
+                }
+            }
+        }
+    });
+
+    // Command: View by Folders
+    const viewByFoldersCommand = vscode.commands.registerCommand('copilot-library.viewByFolders', () => {
+        treeDataProvider.setViewMode(TreeViewMode.Folders);
+        vscode.window.showInformationMessage('Training records grouped by folders');
+    });
+
+    // Command: View by Languages
+    const viewByLanguagesCommand = vscode.commands.registerCommand('copilot-library.viewByLanguages', () => {
+        treeDataProvider.setViewMode(TreeViewMode.Languages);
+        vscode.window.showInformationMessage('Training records grouped by languages');
+    });
+
+    // Command: Search by Tags
+    const searchByTagsCommand = vscode.commands.registerCommand('copilot-library.searchByTags', async () => {
+        const searchTerm = await vscode.window.showInputBox({
+            prompt: 'Enter tag, keyword, or phrase to search for',
+            placeHolder: 'e.g., authentication, react, blazor'
+        });
+
+        if (searchTerm !== undefined) { // User didn't cancel
+            treeDataProvider.setTagSearchFilter(searchTerm);
+            treeDataProvider.setViewMode(TreeViewMode.TagSearch);
+            
+            if (searchTerm.trim()) {
+                vscode.window.showInformationMessage(`Searching for: "${searchTerm}"`);
+            } else {
+                vscode.window.showInformationMessage('Search cleared');
+            }
+        }
+    });
+
+    // Command: Create Folder
+    const createFolderCommand = vscode.commands.registerCommand('copilot-library.createFolder', async (contextItem?: any) => {
+        let parentPath: string | null = null;
+        let isSubfolderCreation = false;
+        
+        // Check if this is a valid folder context (right-click on folder)
+        if (contextItem?.folderNode?.fullPath) {
+            const folderPath = contextItem.folderNode.fullPath;
+            // "Uncategorized" represents root level, so don't set parent path
+            if (folderPath !== 'Uncategorized') {
+                parentPath = folderPath;
+            }
+            isSubfolderCreation = true;
+        } else if (contextItem?.folder) {
+            const folderPath = contextItem.folder;
+            // "Uncategorized" represents root level, so don't set parent path
+            if (folderPath !== 'Uncategorized') {
+                parentPath = folderPath;
+            }
+            isSubfolderCreation = true;
+        }
+        // If no valid folder context, create at root level (toolbar click)
+        
+        // Determine the appropriate prompt message
+        let prompt: string;
+        if (isSubfolderCreation && parentPath) {
+            prompt = `Enter name for the new folder inside "${parentPath}"`;
+        } else {
+            prompt = 'Enter name for the new folder (will be created at root level)';
+        }
+            
+        const folderName = await vscode.window.showInputBox({
+            prompt,
+            placeHolder: 'e.g., Authentication, Data Access, UI Components'
+        });
+
+        if (folderName?.trim()) {
+            try {
+                const fullPath = trainingDataManager.addFolder(folderName.trim(), parentPath);
+                
+                // Switch to folders view and refresh to show the new folder
+                treeDataProvider.setViewMode(TreeViewMode.Folders);
+                treeDataProvider.refresh();
+                
+                const location = parentPath ? `inside "${parentPath}"` : 'at root level';
+                vscode.window.showInformationMessage(`Folder "${fullPath}" created successfully ${location}.`);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to create folder: ${error}`);
+            }
+        }
+    });
+
+    // Command: Delete Folder
+    const deleteFolderCommand = vscode.commands.registerCommand('copilot-library.deleteFolder', async (folderItem: any) => {
+        // Get folder path from either folderNode (new nested structure) or folder (legacy)
+        const folderPath = folderItem?.folderNode?.fullPath || folderItem?.folder;
+        
+        if (!folderPath) {
+            vscode.window.showErrorMessage('No folder selected for deletion.');
+            return;
+        }
+        
+        // Prevent deletion of uncategorized folder
+        if (folderPath.toLowerCase() === 'uncategorized' || folderPath === '') {
+            vscode.window.showWarningMessage('Cannot delete the "Uncategorized" folder.');
+            return;
+        }
+
+        // Confirm deletion with two options
+        const confirmation = await vscode.window.showWarningMessage(
+            `What would you like to do with the folder "${folderPath}" and all its subfolders?`,
+            { modal: true },
+            'Delete folder and files',
+            'Delete folder, keep files'
+        );
+
+        if (confirmation) {
+            try {
+                const deleteFiles = confirmation === 'Delete folder and files';
+                const result = trainingDataManager.deleteFolder(folderPath, deleteFiles);
+
+                // Refresh the tree view
+                treeDataProvider.refresh();
+                
+                if (deleteFiles) {
+                    vscode.window.showInformationMessage(
+                        `Folder "${folderPath}" and ${result.deletedCount} training record(s) deleted.`
+                    );
+                } else {
+                    vscode.window.showInformationMessage(
+                        `Folder "${folderPath}" deleted. ${result.movedCount} record(s) moved to "Uncategorized".`
+                    );
+                }
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to delete folder: ${error}`);
+            }
+        }
+    });
+
+    // === SEARCH COMMANDS ===
+    
+    const searchRecordsCommand = vscode.commands.registerCommand('copilot-library.searchRecords', async () => {
+        const query = await vscode.window.showInputBox({
+            prompt: 'Search training records',
+            placeHolder: 'Enter search terms...'
+        });
+        
+        if (!query) {
+            return;
+        }
+        
+        try {
+            const results = await searchManager.quickSearch(query, 20);
+            
+            if (results.length === 0) {
+                vscode.window.showInformationMessage('No training records found matching your search.');
+                return;
+            }
+            
+            // Show results in a quick pick
+            const quickPickItems = results.map(result => ({
+                label: result.record.name,
+                description: `Score: ${(result.score * 100).toFixed(1)}% - ${result.matchedFields.join(', ')}`,
+                detail: result.record.description || result.record.prompt.substring(0, 100) + '...',
+                record: result.record
+            }));
+            
+            const selected = await vscode.window.showQuickPick(quickPickItems, {
+                placeHolder: `Found ${results.length} training records`,
+                matchOnDescription: true,
+                matchOnDetail: true
+            });
+            
+            if (selected) {
+                // Open the selected record
+                vscode.commands.executeCommand('copilot-library.openTrainingRecord', selected.record);
+            }
+            
+        } catch (error) {
+            vscode.window.showErrorMessage(`Search failed: ${error}`);
+        }
+    });
+    
+    const advancedSearchCommand = vscode.commands.registerCommand('copilot-library.advancedSearch', async () => {
+        // Get search configuration
+        const searchMode = await vscode.window.showQuickPick(
+            [
+                { label: 'Exact Match', description: 'Exact string matching', value: 'exact' as SearchMode },
+                { label: 'Fuzzy Match', description: 'Approximate matching with typo tolerance', value: 'fuzzy' as SearchMode }
+            ],
+            { placeHolder: 'Select search mode' }
+        );
+        
+        if (!searchMode) {
+            return;
+        }
+        
+        const query = await vscode.window.showInputBox({
+            prompt: `Search training records (${searchMode.label})`,
+            placeHolder: 'Enter search terms...'
+        });
+        
+        if (!query) {
+            return;
+        }
+        
+        // Get search field
+        const searchField = await vscode.window.showQuickPick(
+            [
+                { label: 'All Fields', description: 'Search in all fields', value: SearchField.ALL },
+                { label: 'Name', description: 'Search in record names only', value: SearchField.NAME },
+                { label: 'Description', description: 'Search in descriptions only', value: SearchField.DESCRIPTION },
+                { label: 'Prompt', description: 'Search in prompts only', value: SearchField.PROMPT },
+                { label: 'Code Responses', description: 'Search in code responses', value: SearchField.CORRECT_RESPONSE },
+                { label: 'Metadata', description: 'Search in metadata (languages, frameworks, topics, custom fields)', value: SearchField.METADATA },
+                { label: 'Folder', description: 'Search in folder names', value: SearchField.FOLDER }
+            ],
+            { placeHolder: 'Select search field' }
+        );
+        
+        if (!searchField) {
+            return;
+        }
+        
+        try {
+            const searchQuery: SearchQuery = {
+                text: query,
+                mode: searchMode.value,
+                options: {
+                    fields: [searchField.value],
+                    maxResults: 50
+                }
+            };
+            
+            const response = await searchManager.search(searchQuery);
+            
+            if (response.results.length === 0) {
+                vscode.window.showInformationMessage(
+                    `No training records found matching "${query}" in ${searchField.label.toLowerCase()}.`
+                );
+                return;
+            }
+            
+            // Show search statistics
+            const statsMessage = `Found ${response.results.length} results in ${response.stats.executionTime}ms using ${response.stats.engine} search`;
+            vscode.window.showInformationMessage(statsMessage);
+            
+            // Show results in a quick pick
+            const quickPickItems = response.results.map(result => ({
+                label: result.record.name,
+                description: `Score: ${(result.score * 100).toFixed(1)}% - ${result.matchedFields.join(', ')}`,
+                detail: result.record.description || result.record.prompt.substring(0, 100) + '...',
+                record: result.record
+            }));
+            
+            const selected = await vscode.window.showQuickPick(quickPickItems, {
+                placeHolder: `Found ${response.results.length} training records`,
+                matchOnDescription: true,
+                matchOnDetail: true
+            });
+            
+            if (selected) {
+                // Open the selected record
+                vscode.commands.executeCommand('copilot-library.openTrainingRecord', selected.record);
+            }
+            
+        } catch (error) {
+            vscode.window.showErrorMessage(`Advanced search failed: ${error}`);
+        }
+    });
+    
+    const findSimilarCommand = vscode.commands.registerCommand('copilot-library.findSimilar', async (item: TrainingRecordTreeItem) => {
+        if (!item?.record) {
+            vscode.window.showErrorMessage('Please select a training record first.');
+            return;
+        }
+        
+        try {
+            const similarRecords = await searchManager.findSimilar(item.record, 10);
+            
+            if (similarRecords.length === 0) {
+                vscode.window.showInformationMessage('No similar training records found.');
+                return;
+            }
+            
+            // Show similar records in a quick pick
+            const quickPickItems = similarRecords.map(result => ({
+                label: result.record.name,
+                description: `Similarity: ${(result.score * 100).toFixed(1)}% - ${result.matchedFields.join(', ')}`,
+                detail: result.record.description || result.record.prompt.substring(0, 100) + '...',
+                record: result.record
+            }));
+            
+            const selected = await vscode.window.showQuickPick(quickPickItems, {
+                placeHolder: `Found ${similarRecords.length} similar records to "${item.record.name}"`,
+                matchOnDescription: true,
+                matchOnDetail: true
+            });
+            
+            if (selected) {
+                // Open the selected record
+                vscode.commands.executeCommand('copilot-library.openTrainingRecord', selected.record);
+            }
+            
+        } catch (error) {
+            vscode.window.showErrorMessage(`Find similar failed: ${error}`);
+        }
+    });
+    
+    const searchStatsCommand = vscode.commands.registerCommand('copilot-library.searchStats', () => {
+        const stats = searchManager.getSearchStats();
+        
+        const message = `Training Data Search Statistics:
+        
+📊 Total Records: ${stats.totalRecords}
+🔧 Languages: ${stats.languages.length} (${stats.languages.join(', ')})
+⚙️ Frameworks: ${stats.frameworks.length} (${stats.frameworks.join(', ')})
+📂 Topics: ${stats.topics.length} (${stats.topics.join(', ')})
+📁 Folders: ${stats.folders.length} (${stats.folders.join(', ')})
+
+Available Search Engines:
+${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' + engine.description).join('\n')}`;
+        
+        vscode.window.showInformationMessage(message, { modal: true });
+    });
+
+
+
+    // Register all commands and providers
+    context.subscriptions.push(
+        addIncorrectSnippetCommand,
+        addCorrectSnippetCommand,
+        addIncorrectSnippetFromFileCommand,
+        addCorrectSnippetFromFileCommand,
+        addToExistingRecordCommand,
+        showRecordsCommand,
+        exportCommand,
+        refreshCommand,
+        openConfigCommand,
+        showStatsCommand,
+        clearRecordsCommand,
+        openTrainingRecordCommand,
+        editTrainingRecordCommand,
+        deleteTrainingRecordCommand,
+        viewByFoldersCommand,
+        viewByLanguagesCommand,
+        searchByTagsCommand,
+        createFolderCommand,
+        deleteFolderCommand,
+        searchRecordsCommand,
+        advancedSearchCommand,
+        findSimilarCommand,
+        searchStatsCommand,
+        treeView,
+        tabViewRegistration,
+        // Dispose chat participant when extension deactivates
+        { dispose: () => copilotChatProvider.dispose() }
+    );
+
+    // Register configuration change listener
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeConfiguration(e => {
+            if (e.affectsConfiguration('copilotLibrary')) {
+                // Handle configuration changes
+                if (e.affectsConfiguration('copilotLibrary.copilot.chatParticipant')) {
+                    copilotChatProvider.updateConfiguration();
+                }
+            }
+        })
+    );
+
+    } catch (error) {
+        console.error('Failed to activate Copilot Library extension:', error);
+        vscode.window.showErrorMessage(
+            `Copilot Library failed to activate: ${error instanceof Error ? error.message : 'Unknown error'}`
+        );
+    }
+}
+
+// This method is called when your extension is deactivated
+export function deactivate() {
+    // Cleanup will be handled automatically by VS Code disposing the context subscriptions
+}

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>View Tabs</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: var(--vscode-font-family);
+            font-size: var(--vscode-font-size);
+            color: var(--vscode-foreground);
+            background-color: var(--vscode-sideBar-background);
+        }
+        
+        .tab-container {
+            display: flex;
+            border-bottom: 1px solid var(--vscode-panel-border);
+            background-color: var(--vscode-sideBar-background);
+        }
+        
+        .tab {
+            flex: 1;
+            padding: 8px 12px;
+            text-align: center;
+            cursor: pointer;
+            border: none;
+            background: var(--vscode-tab-inactiveBackground);
+            color: var(--vscode-tab-inactiveForeground);
+            font-size: 11px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            border-bottom: 2px solid transparent;
+        }
+        
+        .tab:hover {
+            background: var(--vscode-tab-hoverBackground);
+            color: var(--vscode-tab-hoverForeground);
+        }
+        
+        .tab.active {
+            background: var(--vscode-tab-activeBackground);
+            color: var(--vscode-tab-activeForeground);
+            border-bottom-color: var(--vscode-tab-activeBorder, var(--vscode-focusBorder));
+        }
+        
+        .search-container {
+            padding: 8px;
+            border-bottom: 1px solid var(--vscode-panel-border);
+            background-color: var(--vscode-sideBar-background);
+            display: none;
+        }
+        
+        .search-container.active {
+            display: block;
+        }
+        
+        .search-input {
+            width: 100%;
+            padding: 4px 8px;
+            border: 1px solid var(--vscode-input-border);
+            background: var(--vscode-input-background);
+            color: var(--vscode-input-foreground);
+            border-radius: 2px;
+            font-size: 12px;
+            box-sizing: border-box;
+        }
+        
+        .search-input::placeholder {
+            color: var(--vscode-input-placeholderForeground);
+        }
+        
+        .search-input:focus {
+            outline: 1px solid var(--vscode-focusBorder);
+            border-color: var(--vscode-focusBorder);
+        }
+    </style>
+</head>
+<body>
+    <div class="tab-container">
+        <button class="tab active" data-mode="folders"><span style="font-size:20px; margin-bottom: 8px;">📁</span><br />Folders</button>
+        <button class="tab" data-mode="languages"><span style="font-size:20px; margin-bottom: 8px;">🏷️</span><br />Languages</button>
+        <button class="tab" data-mode="tagSearch"><span style="font-size:20px; margin-bottom: 8px;">🔍</span><br />Tags</button>
+    </div>
+    
+    <div class="search-container" id="searchContainer">
+        <input type="text" class="search-input" id="searchInput" placeholder="Search by tags, topics, or keywords...">
+    </div>
+
+    <script>
+        const vscode = acquireVsCodeApi();
+        let currentMode = 'folders';
+
+        // Handle tab clicks
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                const mode = tab.dataset.mode;
+                switchToTab(mode);
+            });
+        });
+
+        // Handle search input
+        const searchInput = document.getElementById('searchInput');
+        let searchTimeout;
+
+        searchInput.addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                vscode.postMessage({
+                    type: 'searchByTags',
+                    searchTerm: e.target.value
+                });
+            }, 300); // Debounce search
+        });
+
+        searchInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                clearTimeout(searchTimeout);
+                vscode.postMessage({
+                    type: 'searchByTags',
+                    searchTerm: e.target.value
+                });
+            }
+        });
+
+        function switchToTab(mode) {
+            
+            // Update UI immediately for responsive feel
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            const targetTab = document.querySelector(`[data-mode="${mode}"]`);
+            if (targetTab) {
+                targetTab.classList.add('active');
+            }
+            
+            // Show/hide search container
+            const searchContainer = document.getElementById('searchContainer');
+            if (mode === 'tagSearch') {
+                searchContainer.classList.add('active');
+                setTimeout(() => searchInput.focus(), 100);
+            } else {
+                searchContainer.classList.remove('active');
+            }
+            
+            // Prevent duplicate messages
+            if (currentMode === mode) {
+                return;
+            }
+            
+            currentMode = mode;
+            
+            // Notify extension
+            if (mode !== 'tagSearch') {
+                vscode.postMessage({
+                    type: 'switchTab',
+                    mode: mode
+                });
+            }
+        }
+
+        // Handle messages from extension (if needed in future)
+        window.addEventListener('message', event => {
+            // const message = event.data;
+            // Future extension message handling can go here
+        });
+    </script>
+</body>
+</html>

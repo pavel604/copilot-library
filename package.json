@@ -1,0 +1,353 @@
+{
+  "name": "copilot-library",
+  "displayName": "Copilot Library",
+  "description": "Build your dataset for context augmentation model fine-tuning",
+  "version": "0.0.1",
+  "publisher": "Pavel604",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pavel604/copilot-library.git"
+  },
+  "engines": {
+    "vscode": "^1.103.0"
+  },
+  "categories": [
+    "Machine Learning",
+    "Data Science",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onChatParticipant:copilot-library",
+    "onCommand:workbench.action.chat.open"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "copilot-library.showSnippets",
+        "title": "Show Training Records",
+        "icon": "$(list-unordered)"
+      },
+      {
+        "command": "copilot-library.exportToJsonl",
+        "title": "Export Training Dataset",
+        "icon": "$(export)"
+      },
+      {
+        "command": "copilot-library.refreshSnippets",
+        "title": "Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "copilot-library.openConfig",
+        "title": "Open Extension Config",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "copilot-library.deleteSnippet",
+        "title": "Delete Training Record",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "copilot-library.editSnippet",
+        "title": "Edit Training Record",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "copilot-library.showStats",
+        "title": "Show Dataset Statistics",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "copilot-library.addCorrectSnippet",
+        "title": "Add new valid response snippet",
+        "icon": "$(add)"
+      },
+      {
+        "command": "copilot-library.addIncorrectSnippet",
+        "title": "Add new invalid response snippet",
+        "icon": "$(add)"
+      },
+      {
+        "command": "copilot-library.viewByFolders",
+        "title": "View by Folders",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "copilot-library.viewByLanguages",
+        "title": "View by Languages",
+        "icon": "$(symbol-class)"
+      },
+      {
+        "command": "copilot-library.searchByTags",
+        "title": "Search by Tags",
+        "icon": "$(search)"
+      },
+      {
+        "command": "copilot-library.createFolder",
+        "title": "Create Folder",
+        "icon": "$(add)"
+      },
+      {
+        "command": "copilot-library.deleteFolder",
+        "title": "Delete Folder",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "copilot-library.addCorrectSnippetFromFile",
+        "title": "Add new valid response snippet",
+        "icon": "$(add)"
+      },
+      {
+        "command": "copilot-library.addIncorrectSnippetFromFile",
+        "title": "Add new invalid response snippet",
+        "icon": "$(add)"
+      },
+      {
+        "command": "copilot-library.addToExistingRecord",
+        "title": "Add to Existing Record",
+        "icon": "$(file-add)"
+      },
+      {
+        "command": "copilot-library.searchRecords",
+        "title": "Search Training Records",
+        "icon": "$(search)"
+      },
+      {
+        "command": "copilot-library.advancedSearch",
+        "title": "Advanced Search",
+        "icon": "$(search-view-icon)"
+      },
+      {
+        "command": "copilot-library.findSimilar",
+        "title": "Find Similar Records",
+        "icon": "$(references)"
+      },
+      {
+        "command": "copilot-library.searchStats",
+        "title": "Search Statistics",
+        "icon": "$(graph-line)"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "copilot-library-submenu",
+        "label": "Copilot Library"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "when": "editorHasSelection",
+          "submenu": "copilot-library-submenu",
+          "group": "training-data"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "submenu": "copilot-library-submenu",
+          "group": "training-data"
+        }
+      ],
+      "explorer/context": [
+        {
+          "when": "!explorerResourceIsFolder",
+          "submenu": "copilot-library-submenu",
+          "group": "training-data"
+        }
+      ],
+      "copilot-library-submenu": [
+        {
+          "when": "editorHasSelection",
+          "command": "copilot-library.addCorrectSnippet",
+          "group": "1_snippet"
+        },
+        {
+          "when": "editorHasSelection",
+          "command": "copilot-library.addIncorrectSnippet",
+          "group": "2_snippet"
+        },
+        {
+          "when": "!editorHasSelection && activeEditor",
+          "command": "copilot-library.addCorrectSnippet",
+          "group": "1_snippet"
+        },
+        {
+          "when": "!editorHasSelection && activeEditor",
+          "command": "copilot-library.addIncorrectSnippet",
+          "group": "2_snippet"
+        },
+        {
+          "when": "!activeEditor",
+          "command": "copilot-library.addCorrectSnippetFromFile",
+          "group": "1_snippet"
+        },
+        {
+          "when": "!activeEditor",
+          "command": "copilot-library.addIncorrectSnippetFromFile",
+          "group": "2_snippet"
+        },
+        {
+          "command": "copilot-library.addToExistingRecord",
+          "group": "3_existing"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "copilot-library.openConfig",
+          "when": "view == snippetLibraryTabView",
+          "group": "navigation"
+        },
+        {
+          "command": "copilot-library.searchRecords",
+          "when": "view == snippetLibraryTabView",
+          "group": "search@1"
+        },
+        {
+          "command": "copilot-library.advancedSearch",
+          "when": "view == snippetLibraryTabView",
+          "group": "search@2"
+        },
+        {
+          "command": "copilot-library.searchStats",
+          "when": "view == snippetLibraryTabView",
+          "group": "search@3"
+        },
+        {
+          "command": "copilot-library.exportToJsonl",
+          "when": "view == snippetLibraryView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "copilot-library.createFolder",
+          "when": "view == snippetLibraryView && snippetLibraryView.viewMode == folders",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "copilot-library.deleteSnippet",
+          "when": "view == snippetLibraryView && viewItem == snippet",
+          "group": "inline"
+        },
+        {
+          "command": "copilot-library.findSimilar",
+          "when": "view == snippetLibraryView && viewItem == snippet",
+          "group": "search@1"
+        },
+        {
+          "command": "copilot-library.createFolder",
+          "when": "view == snippetLibraryView && viewItem == folderGroup",
+          "group": "inline",
+          "title": "Create Subfolder"
+        },
+        {
+          "command": "copilot-library.deleteFolder",
+          "when": "view == snippetLibraryView && viewItem == folderGroup",
+          "group": "inline"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "copilot-library",
+          "title": "Copilot Library",
+          "icon": "$(code)"
+        }
+      ]
+    },
+    "views": {
+      "copilot-library": [
+        {
+          "type": "webview",
+          "id": "snippetLibraryTabView",
+          "name": "View Options",
+          "when": "workspaceFolderCount != 0",
+          "icon": "$(list-selection)"
+        },
+        {
+          "id": "snippetLibraryView",
+          "name": "Training Records",
+          "when": "workspaceFolderCount != 0",
+          "icon": "$(database)"
+        }
+      ]
+    },
+    "chatParticipants": [
+      {
+        "id": "copilot-library",
+        "name": "copilot-library",
+        "fullName": "Copilot Library",
+        "description": "Search and access your training data in GitHub Copilot Chat",
+        "isSticky": true
+      }
+    ],
+    "configuration": {
+      "title": "Copilot Library",
+      "properties": {
+        "copilotLibrary.datasetPath": {
+          "type": "string",
+          "default": "${workspaceFolder}/training-dataset",
+          "description": "Path where the training dataset will be saved"
+        },
+        "copilotLibrary.copilot.chatParticipant.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the @copilot-library chat participant for GitHub Copilot Chat"
+        },
+        "copilotLibrary.copilot.chatParticipant.maxResults": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Maximum number of training records to include in chat participant responses"
+        },
+        "copilotLibrary.copilot.chatParticipant.searchMode": {
+          "type": "string",
+          "enum": ["exact", "fuzzy"],
+          "default": "exact",
+          "description": "Search mode for finding relevant training records: exact (exact matches), fuzzy (partial matches)"
+        },
+        "copilotLibrary.copilot.chatParticipant.includeMetadata": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include metadata (topics, frameworks, languages) in chat participant responses"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "npm run check-types && npm run lint && node esbuild.js",
+    "watch": "npm-run-all -p watch:*",
+    "watch:esbuild": "node esbuild.js --watch",
+    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "package": "npm run check-types && npm run lint && node esbuild.js --production",
+    "compile-tests": "tsc -p . --outDir out",
+    "watch-tests": "tsc -p . -w --outDir out",
+    "pretest": "npm run compile-tests && npm run compile && npm run lint",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vscode-test"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.18.8",
+    "@types/vscode": "^1.103.0",
+    "@typescript-eslint/eslint-plugin": "^8.45.0",
+    "@typescript-eslint/parser": "^8.45.0",
+    "@vscode/test-cli": "^0.0.11",
+    "@vscode/test-electron": "^2.5.2",
+    "esbuild": "^0.25.9",
+    "eslint": "^9.34.0",
+    "npm-run-all": "^4.1.5",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "lit": "^3.1.4",
+    "monaco-editor": "^0.53.0"
+  }
+}
