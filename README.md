@@ -9,7 +9,7 @@ Augment GitHub Copilot with custom domain knowledge. Improve generic code model 
 - Configurable metadata fields (languages, frameworks, topics, or add custom via settings)
 - View, sort, search by **folder**, **language** or **metadata fields**
 - Export to JSONL format optimized for model training
-- Access your samples right from GitHub Copilot chat
+- Access your samples right from GitHub Copilot chat (Check out [this readme](https://https://github.com/pavel604/copilot-library/blob/main/docs/COPILOT_INTEGRATION.md) for complete Copilot integration guide)
 
 ## Installation
 
@@ -42,10 +42,6 @@ Augment GitHub Copilot with custom domain knowledge. Improve generic code model 
 ### Export training dataset for fine-tuning
 
 - Export complete training dataset to JSONL format by clicking "Export Training Dataset"
-
-### Use examples from within GitHub Copilot Chat
-
-- Check out [this readme](https://github.com/pavel604/copilot-library/blob/copilot/docs/COPILOT_INTEGRATION.md) for complete Copilot integration guide
 
 ## Record Structure
 

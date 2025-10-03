@@ -23,32 +23,59 @@ You can enable/disable and configure any of these features via the extension set
 Creates a dedicated chat participant (`@copilot-library`) that can be invoked in GitHub Copilot Chat to search and utilize your training data as context for conversations.
 
 ### **User Experience**
+
+#### **Text Search**
 ```
-User: @copilot-library How do I implement user authentication?
-AI: Based on your training data, I found 3 relevant examples:
-    [Shows relevant training records with authentication patterns]
-    Here's how you can implement it using your established patterns...
+@copilot-library authentication patterns
+📚 Found 3 relevant training records (searched 50 records in 15ms)
+
+1. JWT Token Validation
+   Context: Languages: JavaScript | Frameworks: Express | Topics: security
+   [Shows complete code example with explanation]
+
+2. OAuth2 Implementation  
+   Context: Languages: TypeScript | Frameworks: Node.js | Topics: authentication
+   [Shows complete code example with explanation]
+```
+
+#### **Direct Path Access**
+```
+@copilot-library //auth/jwt-validation  
+📁 Record found at path `auth/jwt-validation`
+
+📋 JWT Token Validation
+Full Path: `auth/jwt-validation`
+Folder: auth
+[Shows complete record details with syntax highlighting]
 ```
 
 ### **Usage Scenarios**
-- **Pattern Discovery**: Ask about specific coding patterns you've collected
-- **Best Practices**: Get recommendations based on your own code standards
-- **Code Generation**: Generate code using your training examples as templates
-- **Learning**: Understand complex patterns through your documented examples
-- **Metadata Search**: Find records by languages, frameworks, topics, or custom metadata fields
+
+#### **Text Search Mode**
+- **Pattern Discovery**: `@copilot-library error handling`
+- **Filtered Search**: `@copilot-library API endpoints language:javascript`
+- **Multi-Filter**: `@copilot-library user validation framework:react topic:security`
+- **Folder-Specific**: `@copilot-library database operations folder:backend`
+
+#### **Path Lookup Mode**
+- **Root Records**: `@copilot-library //UserService`
+- **Nested Records**: `@copilot-library //backend/api/user-controller`
+- **Deep Paths**: `@copilot-library //components/forms/validation-hooks`
+- **Case Insensitive**: Works with any case combination
 
 ### **Integration Details**
 - **API Used**: `vscode.chat.createChatParticipant`
-- **Trigger**: `@copilot-library [query]`
-- **Context Building**: Searches training records by keywords, topics, frameworks
-- **Response**: Formats training data as context for Copilot's language model
-- **Follow-ups**: Provides suggested next questions based on training data
+- **Participant ID**: `copilot-library` 
+- **Search Engine**: Uses `TrainingDataSearchManager` with exact/fuzzy modes
+- **Path Lookup**: Direct record access using `//folder/recordName` syntax
+- **Response Format**: Rich markdown with syntax-highlighted code examples
+- **Performance**: Fast search with execution timing (typically <50ms)
 
 ### **Implementation Benefits**
-- ✅ Direct integration with Copilot Chat UI
-- ✅ Natural conversation flow
-- ✅ Contextual training data retrieval
-- ✅ Maintains chat history for reference
+- ✅ **Dual Access Methods**: Text search + direct path lookup
+- ✅ **Rich Filtering**: Languages, frameworks, topics, folders
+- ✅ **Flexible Syntax**: Case-insensitive path matching
+- ✅ **Comprehensive Results**: Full record details with metadata context
 
 ---
 
