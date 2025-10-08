@@ -819,6 +819,9 @@ export class TrainingDataManager {
         if (normalizedPath === 'Uncategorized') {
             throw new Error('Cannot delete the "Uncategorized" folder');
         }
+
+        // Create backup before deleting folder
+        this.createBackup();
         
         // Remove from explicitly created folders (this folder and any subfolders)
         const foldersToRemove = this.folders.filter(folder => {
@@ -938,6 +941,9 @@ export class TrainingDataManager {
             return false;
         }
 
+        // Create backup before updating record
+        this.createBackup();
+
         const updatedRecord = { ...this.trainingRecords[index], ...updates };
         
         // Validate the updated record
@@ -960,6 +966,9 @@ export class TrainingDataManager {
             return false;
         }
 
+        // Create backup before moving record
+        this.createBackup();
+
         // Normalize the target folder name
         const normalizedFolder = targetFolder.trim() || 'Uncategorized';
         
@@ -981,6 +990,9 @@ export class TrainingDataManager {
         if (normalizedSource === 'Uncategorized') {
             throw new Error('Cannot move the "Uncategorized" folder');
         }
+
+        // Create backup before moving folder
+        this.createBackup();
         
         // Calculate the new folder path
         const sourceFolderName = FolderPathUtils.getFolderName(normalizedSource);
@@ -1060,6 +1072,9 @@ export class TrainingDataManager {
         if (index === -1) {
             return false;
         }
+
+        // Create backup before deleting record
+        this.createBackup();
 
         this.trainingRecords.splice(index, 1);
         this.saveTrainingRecords();
@@ -1242,6 +1257,9 @@ export class TrainingDataManager {
      * Clears all training records
      */
     public clear(): void {
+        // Create backup before clearing all records
+        this.createBackup();
+        
         this.trainingRecords = [];
         this.saveTrainingRecords();
     }

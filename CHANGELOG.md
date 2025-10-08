@@ -2,6 +2,22 @@
 
 All notable changes to the "Copilot Library" extension will be documented in this file.
 
+## [0.0.2] - 2025-10-08
+
+### Added
+
+- **Enhanced Context Menu Commands for Training Records:**
+  - `Send to Copilot Chat` - Inject training record content into chat input without auto-sending
+  - `Ask Copilot to Explain Pattern` - Automatically request explanations of code patterns and techniques
+  - `Implement This Feature` - Get step-by-step implementation guidance for your current project
+- Context menu integration in training records tree view for quick access to Copilot features
+- Pre-formatted, optimized prompts for different interaction patterns with GitHub Copilot
+- Configuration option to enable/disable enhanced commands (`copilotLibrary.copilot.enhancedCommands.enabled`)
+
+### Improved
+
+- Better integration with GitHub Copilot Chat through specialized command workflows
+- Enhanced user experience for leveraging training data with AI assistance
 
 ## [0.0.1] - 2025-10-02
 
