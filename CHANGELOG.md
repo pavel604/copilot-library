@@ -2,6 +2,19 @@
 
 All notable changes to the "Copilot Library" extension will be documented in this file.
 
+## [0.0.3] - 2025-10-08
+
+### Added
+
+- **Backup System**: Create backups consistently across all destructive operations
+  - Added backup creation for record updates (`updateTrainingRecord`)
+  - Added backup creation for record deletions (`deleteTrainingRecord`)
+  - Added backup creation for folder deletions (`deleteFolder`)
+  - Added backup creation for clearing all records (`clear`)
+  - Added backup creation for record moves (`moveRecordToFolder`)
+  - Added backup creation for folder moves (`moveFolder`)
+- **Automatic Backup Cleanup**: Backup cleanup now runs more frequently, preventing backup file accumulation
+
 ## [0.0.2] - 2025-10-08
 
 ### Added
