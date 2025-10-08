@@ -2,7 +2,7 @@
   "name": "copilot-library",
   "displayName": "Copilot Library",
   "description": "Build your dataset for context augmentation model fine-tuning",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "Pavel604",
   "license": "MIT",
   "repository": {
