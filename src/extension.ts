@@ -9,6 +9,7 @@ import { TabViewProvider } from './tabViewProvider';
 import { TrainingDataSearchManager, SearchQuery, SearchMode } from './trainingDataSearchManager';
 import { SearchField } from './searchEngine';
 import { CopilotChatParticipantProvider } from './copilotChatParticipantProvider';
+import { SettingsViewProvider } from './settingsViewProvider';
 
 export type SelectedCode = {
     content: string;
@@ -144,6 +145,7 @@ export function activate(context: vscode.ExtensionContext) {
         const copilotChatProvider = new CopilotChatParticipantProvider(trainingDataManager, searchManager);
         
         const formProvider = new TrainingRecordFormProvider(context, trainingDataManager);
+        const settingsProvider = new SettingsViewProvider(context, trainingDataManager);
         const treeDataProvider = new TrainingRecordTreeDataProvider(trainingDataManager);
 
     // Register tree view with drag and drop support
@@ -459,25 +461,12 @@ export function activate(context: vscode.ExtensionContext) {
         treeDataProvider.refresh();
     });
 
-    // Command: Open Extension Config
+    // Command: Open Extension Config (Settings View)
     const openConfigCommand = vscode.commands.registerCommand('copilot-library.openConfig', async () => {
         try {
-            const configPath = trainingDataManager.getConfigFilePath();
-            const configUri = vscode.Uri.file(configPath);
-            
-            // Create the file if it doesn't exist
-            try {
-                await vscode.workspace.fs.stat(configUri);
-            } catch {
-                // File doesn't exist, create it with default config
-                const defaultConfig = trainingDataManager.getConfiguration();
-                const configContent = JSON.stringify(defaultConfig, null, 2);
-                await vscode.workspace.fs.writeFile(configUri, Buffer.from(configContent, 'utf8'));
-            }
-            
-            await vscode.window.showTextDocument(configUri);
+            await settingsProvider.show();
         } catch (error) {
-            vscode.window.showErrorMessage(`Failed to open extension config: ${error}`);
+            vscode.window.showErrorMessage(`Failed to open settings: ${error}`);
         }
     });
 

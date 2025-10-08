@@ -140,11 +140,31 @@ async function main() {
 		assetNames: 'assets/[name]-[hash][ext]'
 	});
 
+	const settingsWebviewContext = await createContext({
+		entryPoints: ['src/webview/settingsView/main.ts'],
+		bundle: true,
+		format: 'esm',
+		minify: production,
+		sourcemap: !production,
+		target: ['es2020'],
+		platform: 'browser',
+		outfile: 'dist/webview/settingsView/main.js',
+		loader: {
+			'.ttf': 'file',
+			'.woff': 'file',
+			'.woff2': 'file',
+			'.eot': 'file',
+			'.svg': 'file',
+			'.css': 'css'
+		},
+		assetNames: 'assets/[name]-[hash][ext]'
+	});
+
 	if (watch) {
-		await Promise.all([extensionContext.watch(), webviewContext.watch()]);
+		await Promise.all([extensionContext.watch(), webviewContext.watch(), settingsWebviewContext.watch()]);
 	} else {
-		await Promise.all([extensionContext.rebuild(), webviewContext.rebuild()]);
-		await Promise.all([extensionContext.dispose(), webviewContext.dispose()]);
+		await Promise.all([extensionContext.rebuild(), webviewContext.rebuild(), settingsWebviewContext.rebuild()]);
+		await Promise.all([extensionContext.dispose(), webviewContext.dispose(), settingsWebviewContext.dispose()]);
 	}
 }
 
