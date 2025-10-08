@@ -134,6 +134,21 @@
         "command": "copilot-library.showStorageLocation",
         "title": "Show Storage Location",
         "icon": "$(folder)"
+      },
+      {
+        "command": "copilot-library.sendToCopilotChat",
+        "title": "Send to Copilot Chat",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "copilot-library.askCopilotToExplain",
+        "title": "Ask Copilot to Explain Pattern",
+        "icon": "$(question)"
+      },
+      {
+        "command": "copilot-library.implementThis", 
+        "title": "Implement This Feature",
+        "icon": "$(rocket)"
       }
     ],
     "submenus": [
@@ -233,6 +248,21 @@
       ],
       "view/item/context": [
         {
+          "command": "copilot-library.sendToCopilotChat",
+          "when": "view == snippetLibraryView && viewItem == snippet && config.copilotLibrary.copilot.enhancedCommands.enabled",
+          "group": "copilot@1"
+        },
+        {
+          "command": "copilot-library.askCopilotToExplain",
+          "when": "view == snippetLibraryView && viewItem == snippet && config.copilotLibrary.copilot.enhancedCommands.enabled",
+          "group": "copilot@2"
+        },
+        {
+          "command": "copilot-library.implementThis",
+          "when": "view == snippetLibraryView && viewItem == snippet && config.copilotLibrary.copilot.enhancedCommands.enabled", 
+          "group": "copilot@3"
+        },
+        {
           "command": "copilot-library.deleteSnippet",
           "when": "view == snippetLibraryView && viewItem == snippet",
           "group": "inline"
@@ -325,6 +355,11 @@
           "type": "boolean",
           "default": true,
           "description": "Include metadata (topics, frameworks, languages) in chat participant responses"
+        },
+        "copilotLibrary.copilot.enhancedCommands.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable enhanced commands for sending training records to Copilot Chat"
         }
       }
     }

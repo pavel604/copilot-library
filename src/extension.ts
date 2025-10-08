@@ -10,6 +10,7 @@ import { TrainingDataSearchManager, SearchQuery, SearchMode } from './trainingDa
 import { SearchField } from './searchEngine';
 import { CopilotChatParticipantProvider } from './copilotChatParticipantProvider';
 import { SettingsViewProvider } from './settingsViewProvider';
+import { CopilotEnhancedCommandsManager } from './copilotEnhancedCommands';
 
 export type SelectedCode = {
     content: string;
@@ -143,6 +144,7 @@ export function activate(context: vscode.ExtensionContext) {
         const searchManager = new TrainingDataSearchManager(trainingDataManager);
         
         const copilotChatProvider = new CopilotChatParticipantProvider(trainingDataManager, searchManager);
+        const copilotEnhancedCommands = new CopilotEnhancedCommandsManager(trainingDataManager);
         
         const formProvider = new TrainingRecordFormProvider(context, trainingDataManager);
         const settingsProvider = new SettingsViewProvider(context, trainingDataManager);
@@ -887,6 +889,9 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
             await trainingDataManager.handleStoragePathChange();
         }
     });
+
+    // Register enhanced Copilot commands
+    copilotEnhancedCommands.registerCommands(context);
 
 
 
