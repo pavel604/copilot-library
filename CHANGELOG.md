@@ -2,6 +2,35 @@
 
 All notable changes to the "Copilot Library" extension will be documented in this file.
 
+## [0.1.0] - 2025-11-10
+
+### Added
+
+- **Notebook Management System**: New dedicated tree view for organizing and managing notebooks
+  - Support for Jupyter Notebooks (`.ipynb`), Julia (`.jl`), R (`.r`), R Markdown (`.rmd`), and Quarto (`.qmd`) files
+  - Hierarchical folder organization with nested subfolders
+  - Drag-and-drop support for reorganizing notebooks
+  - Multiple view modes: Folders, Languages, Recently Opened, and Search
+  - Metadata tracking: tags, descriptions, last opened timestamps
+  - Real-time synchronization across VS Code instances
+  - Context menu integration in Explorer for adding notebooks to library
+- **Unified Context Menu**: Smart context-aware menu system
+  - Shows notebook options for notebook files (`.ipynb`, `.jl`, `.r`, `.rmd`, `.qmd`)
+  - Shows training record options for other files
+  - Allows adding code snippets from notebooks as training data when text is selected
+- **Improved Folder Management**:
+  - Consistent folder organization across training records and notebooks
+
+### Fixed
+
+- Context menu now appears correctly on notebook files in file tree and tabs
+- Notebook tree items now open correctly when clicked (not just from icon)
+- Better command parameter handling for notebook operations
+
+### Removed
+
+- Notebook statistics feature (streamlined UI)
+
 ## [0.0.3] - 2025-10-08
 
 ### Added
