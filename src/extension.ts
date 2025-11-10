@@ -14,6 +14,10 @@ import { CopilotEnhancedCommandsManager } from './copilotEnhancedCommands';
 import { NotebookDataManager } from './notebookDataManager';
 import { NotebookTreeDataProvider, NotebookTreeItem } from './notebookTreeProvider';
 import { NotebookViewMode, NotebookMetadata } from './notebookDataModel';
+import { GoogleDriveAuthManager } from './storage/googleDrive/googleDriveAuth';
+import { GoogleDriveStorageProvider } from './storage/googleDrive/googleDriveProvider';
+import { LocalStorageProvider } from './storage/local/localStorageProvider';
+import { StorageMigrationManager } from './storage/storageMigration';
 
 export type SelectedCode = {
     content: string;
@@ -1196,6 +1200,186 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
         }
     });
 
+    // === GOOGLE DRIVE STORAGE COMMANDS ===
+
+    // Command: Connect to Google Drive (combines setup and connect)
+    const googleDriveSetupCommand = vscode.commands.registerCommand('copilot-library.googleDrive.setup', async () => {
+        try {
+            const authManager = new GoogleDriveAuthManager(context);
+            
+            // Show informational message
+            await vscode.window.showInformationMessage(
+                'You will be prompted to sign in to Google with your email and password. VS Code will handle the authentication securely.',
+                'Continue'
+            );
+            
+            // Authenticate using VS Code's built-in Google auth
+            await authManager.authenticate();
+            
+            vscode.window.showInformationMessage('Successfully signed in to Google Drive! You can now use Google Drive storage.');
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                `Failed to sign in to Google Drive: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+        }
+    });
+
+    // Command: Connect to Google Drive
+    const googleDriveConnectCommand = vscode.commands.registerCommand('copilot-library.googleDrive.connect', async () => {
+        try {
+            const config = vscode.workspace.getConfiguration('copilotLibrary.storage');
+            const currentType = config.get<string>('type', 'local');
+
+            if (currentType === 'googleDrive') {
+                vscode.window.showInformationMessage('Already using Google Drive storage.');
+                return;
+            }
+
+            // Switch to Google Drive storage
+            await config.update('type', 'googleDrive', vscode.ConfigurationTarget.Global);
+
+            const migrate = await vscode.window.showInformationMessage(
+                'Switched to Google Drive storage. Would you like to migrate your existing data?',
+                'Migrate Now',
+                'Later'
+            );
+
+            if (migrate === 'Migrate Now') {
+                await vscode.commands.executeCommand('copilot-library.migrateToGoogleDrive');
+            } else {
+                vscode.window.showInformationMessage(
+                    'You can migrate your data later using "Migrate Data to Google Drive" command.'
+                );
+            }
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                `Failed to connect to Google Drive: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+        }
+    });
+
+    // Command: Disconnect from Google Drive
+    const googleDriveDisconnectCommand = vscode.commands.registerCommand('copilot-library.googleDrive.disconnect', async () => {
+        try {
+            const config = vscode.workspace.getConfiguration('copilotLibrary.storage');
+            const currentType = config.get<string>('type', 'local');
+
+            if (currentType !== 'googleDrive') {
+                vscode.window.showInformationMessage('Not currently using Google Drive storage.');
+                return;
+            }
+
+            const result = await vscode.window.showWarningMessage(
+                'Disconnect from Google Drive? Your data will remain in Google Drive but won\'t sync anymore.',
+                { modal: true },
+                'Switch to Local',
+                'Just Disconnect',
+                'Cancel'
+            );
+
+            if (result === 'Switch to Local') {
+                await config.update('type', 'local', vscode.ConfigurationTarget.Global);
+                vscode.window.showInformationMessage('Switched to local storage. Use migration command to copy data from Google Drive.');
+            } else if (result === 'Just Disconnect') {
+                const authManager = new GoogleDriveAuthManager(context);
+                await authManager.disconnect();
+                vscode.window.showInformationMessage('Disconnected from Google Drive (storage type unchanged).');
+            }
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                `Failed to disconnect from Google Drive: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+        }
+    });
+
+    // Command: Clear Google Drive Credentials
+    const clearGoogleDriveCredentialsCommand = vscode.commands.registerCommand('copilot-library.googleDrive.clearCredentials', async () => {
+        try {
+            const result = await vscode.window.showWarningMessage(
+                'This will remove your stored Google Cloud OAuth credentials. You will need to re-enter them to use Google Drive.',
+                { modal: true },
+                'Clear Credentials',
+                'Cancel'
+            );
+
+            if (result === 'Clear Credentials') {
+                const authManager = new GoogleDriveAuthManager(context);
+                await authManager.clearCredentials();
+                vscode.window.showInformationMessage('Google Drive credentials cleared.');
+            }
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                `Failed to clear credentials: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+        }
+    });
+
+    // Command: Migrate to Google Drive
+    const migrateToGoogleDriveCommand = vscode.commands.registerCommand('copilot-library.migrateToGoogleDrive', async () => {
+        try {
+            // Create storage providers
+            const localPath = trainingDataManager.getStoragePath();
+            const localProvider = new LocalStorageProvider(localPath);
+            await localProvider.initialize();
+
+            const authManager = new GoogleDriveAuthManager(context);
+            const config = vscode.workspace.getConfiguration('copilotLibrary.storage.googleDrive');
+            const folderName = config.get<string>('folderName', 'Copilot Library');
+            const googleDriveProvider = new GoogleDriveStorageProvider(authManager, folderName);
+            await googleDriveProvider.initialize();
+
+            // Migrate data
+            const migrationManager = new StorageMigrationManager();
+            await migrationManager.migrateWithProgress(localProvider, googleDriveProvider);
+
+            vscode.window.showInformationMessage(
+                'Data migration to Google Drive completed successfully! Reload the window for changes to take effect.',
+                'Reload Window'
+            ).then(selection => {
+                if (selection === 'Reload Window') {
+                    vscode.commands.executeCommand('workbench.action.reloadWindow');
+                }
+            });
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                `Failed to migrate to Google Drive: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+        }
+    });
+
+    // Command: Migrate to Local Storage
+    const migrateToLocalCommand = vscode.commands.registerCommand('copilot-library.migrateToLocal', async () => {
+        try {
+            // Create storage providers
+            const authManager = new GoogleDriveAuthManager(context);
+            const config = vscode.workspace.getConfiguration('copilotLibrary.storage.googleDrive');
+            const folderName = config.get<string>('folderName', 'Copilot Library');
+            const googleDriveProvider = new GoogleDriveStorageProvider(authManager, folderName);
+            await googleDriveProvider.initialize();
+
+            const localPath = trainingDataManager.getStoragePath();
+            const localProvider = new LocalStorageProvider(localPath);
+            await localProvider.initialize();
+
+            // Migrate data
+            const migrationManager = new StorageMigrationManager();
+            await migrationManager.migrateWithProgress(googleDriveProvider, localProvider);
+
+            vscode.window.showInformationMessage(
+                'Data migration to local storage completed successfully! Reload the window for changes to take effect.',
+                'Reload Window'
+            ).then(selection => {
+                if (selection === 'Reload Window') {
+                    vscode.commands.executeCommand('workbench.action.reloadWindow');
+                }
+            });
+        } catch (error) {
+            vscode.window.showErrorMessage(
+                `Failed to migrate to local storage: ${error instanceof Error ? error.message : 'Unknown error'}`
+            );
+        }
+    });
+
     // Register enhanced Copilot commands
     copilotEnhancedCommands.registerCommands(context);
 
@@ -1238,6 +1422,12 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
         searchNotebooksByTagsCommand,
         createNotebookFolderCommand,
         deleteNotebookFolderCommand,
+        googleDriveSetupCommand,
+        googleDriveConnectCommand,
+        googleDriveDisconnectCommand,
+        clearGoogleDriveCredentialsCommand,
+        migrateToGoogleDriveCommand,
+        migrateToLocalCommand,
         treeView,
         notebookTreeView,
         tabViewRegistration,

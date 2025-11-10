@@ -146,7 +146,7 @@
         "icon": "$(question)"
       },
       {
-        "command": "copilot-library.implementThis", 
+        "command": "copilot-library.implementThis",
         "title": "Implement This Feature",
         "icon": "$(rocket)"
       },
@@ -204,6 +204,36 @@
         "command": "copilot-library.deleteNotebookFolder",
         "title": "Delete Notebook Folder",
         "icon": "$(trash)"
+      },
+      {
+        "command": "copilot-library.googleDrive.setup",
+        "title": "Sign in to Google Drive",
+        "category": "Copilot Library"
+      },
+      {
+        "command": "copilot-library.googleDrive.connect",
+        "title": "Switch to Google Drive Storage",
+        "category": "Copilot Library"
+      },
+      {
+        "command": "copilot-library.googleDrive.disconnect",
+        "title": "Sign Out from Google Drive",
+        "category": "Copilot Library"
+      },
+      {
+        "command": "copilot-library.googleDrive.clearCredentials",
+        "title": "Clear Google Drive Session",
+        "category": "Copilot Library"
+      },
+      {
+        "command": "copilot-library.migrateToGoogleDrive",
+        "title": "Migrate Data to Google Drive",
+        "category": "Copilot Library"
+      },
+      {
+        "command": "copilot-library.migrateToLocal",
+        "title": "Migrate Data to Local Storage",
+        "category": "Copilot Library"
       }
     ],
     "submenus": [
@@ -329,7 +359,7 @@
         },
         {
           "command": "copilot-library.implementThis",
-          "when": "view == snippetLibraryView && viewItem == snippet && config.copilotLibrary.copilot.enhancedCommands.enabled", 
+          "when": "view == snippetLibraryView && viewItem == snippet && config.copilotLibrary.copilot.enhancedCommands.enabled",
           "group": "copilot@3"
         },
         {
@@ -449,7 +479,10 @@
         },
         "copilotLibrary.copilot.chatParticipant.searchMode": {
           "type": "string",
-          "enum": ["exact", "fuzzy"],
+          "enum": [
+            "exact",
+            "fuzzy"
+          ],
           "default": "exact",
           "description": "Search mode for finding relevant training records: exact (exact matches), fuzzy (partial matches)"
         },
@@ -462,6 +495,29 @@
           "type": "boolean",
           "default": true,
           "description": "Enable enhanced commands for sending training records to Copilot Chat"
+        },
+        "copilotLibrary.storage.type": {
+          "type": "string",
+          "enum": [
+            "local",
+            "googleDrive"
+          ],
+          "default": "local",
+          "description": "Storage provider for training data",
+          "enumDescriptions": [
+            "Store data locally or in a custom folder",
+            "Store data in Google Drive for cloud sync (requires signing in with your Google account)"
+          ]
+        },
+        "copilotLibrary.storage.googleDrive.folderName": {
+          "type": "string",
+          "default": "Copilot Library",
+          "description": "Name of the Google Drive folder to store training data"
+        },
+        "copilotLibrary.storage.googleDrive.autoSync": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically sync changes with Google Drive"
         }
       }
     }
@@ -494,6 +550,8 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "google-auth-library": "^9.15.1",
+    "googleapis": "^134.0.0",
     "lit": "^3.1.4",
     "monaco-editor": "^0.53.0"
   }
