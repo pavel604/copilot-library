@@ -11,6 +11,9 @@ import { SearchField } from './searchEngine';
 import { CopilotChatParticipantProvider } from './copilotChatParticipantProvider';
 import { SettingsViewProvider } from './settingsViewProvider';
 import { CopilotEnhancedCommandsManager } from './copilotEnhancedCommands';
+import { NotebookDataManager } from './notebookDataManager';
+import { NotebookTreeDataProvider, NotebookTreeItem } from './notebookTreeProvider';
+import { NotebookViewMode, NotebookMetadata } from './notebookDataModel';
 
 export type SelectedCode = {
     content: string;
@@ -150,12 +153,24 @@ export function activate(context: vscode.ExtensionContext) {
         const settingsProvider = new SettingsViewProvider(context, trainingDataManager);
         const treeDataProvider = new TrainingRecordTreeDataProvider(trainingDataManager);
 
+        // Initialize notebook management
+        const notebookDataManager = new NotebookDataManager(context);
+        const notebookTreeDataProvider = new NotebookTreeDataProvider(notebookDataManager);
+
     // Register tree view with drag and drop support
     const treeView = vscode.window.createTreeView('snippetLibraryView', {
         treeDataProvider: treeDataProvider,
         showCollapseAll: true,
         canSelectMany: true,
         dragAndDropController: treeDataProvider
+    });
+
+    // Register notebook tree view with drag and drop support
+    const notebookTreeView = vscode.window.createTreeView('notebooksView', {
+        treeDataProvider: notebookTreeDataProvider,
+        showCollapseAll: true,
+        canSelectMany: true,
+        dragAndDropController: notebookTreeDataProvider
     });
 
     // Setup real-time synchronization: refresh tree view when data changes from other instances
@@ -184,6 +199,27 @@ export function activate(context: vscode.ExtensionContext) {
             if (changeType === 'folders') {
                 formProvider.refreshActivePanel();
             }
+        })
+    );
+
+    // Setup real-time synchronization for notebooks
+    context.subscriptions.push(
+        notebookDataManager.onDataChanged((changeType) => {
+            notebookTreeDataProvider.refresh();
+            
+            let changeTypeText: string;
+            if (changeType === 'notebooks') {
+                changeTypeText = 'notebooks';
+            } else if (changeType === 'folders') {
+                changeTypeText = 'notebook folders';
+            } else {
+                changeTypeText = 'notebook configuration';
+            }
+            
+            vscode.window.setStatusBarMessage(
+                `$(sync) Notebook library synchronized: ${changeTypeText} updated`,
+                3000
+            );
         })
     );
 
@@ -890,6 +926,276 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
         }
     });
 
+    // === NOTEBOOK COMMANDS ===
+
+    // Command: Add Notebook
+    const addNotebookCommand = vscode.commands.registerCommand('copilot-library.addNotebook', async (uri: vscode.Uri) => {
+        if (!uri?.fsPath) {
+            vscode.window.showErrorMessage('No notebook file selected.');
+            return;
+        }
+
+        try {
+            // Prompt for folder
+            const folders = notebookDataManager.getFolders();
+            const folderItems: vscode.QuickPickItem[] = [
+                { label: 'Uncategorized', description: 'No folder' }
+            ];
+            
+            const sortedFolders = [...folders].sort((a, b) => a.fullPath.localeCompare(b.fullPath));
+            for (const folder of sortedFolders) {
+                folderItems.push({
+                    label: folder.fullPath,
+                    description: folder.name
+                });
+            }
+
+            const selectedFolder = await vscode.window.showQuickPick(folderItems, {
+                placeHolder: 'Select a folder for this notebook'
+            });
+
+            if (!selectedFolder) {
+                return;
+            }
+
+            const folder = selectedFolder.label === 'Uncategorized' ? 'Uncategorized' : selectedFolder.label;
+
+            // Prompt for tags (optional)
+            const tagsInput = await vscode.window.showInputBox({
+                prompt: 'Enter tags for this notebook (comma-separated, optional)',
+                placeHolder: 'e.g., machine-learning, data-analysis, tutorial'
+            });
+
+            const tags = tagsInput ? tagsInput.split(',').map(t => t.trim()).filter(Boolean) : [];
+
+            // Prompt for description (optional)
+            const description = await vscode.window.showInputBox({
+                prompt: 'Enter a description for this notebook (optional)',
+                placeHolder: 'e.g., Customer churn prediction model'
+            });
+
+            const notebook = notebookDataManager.addNotebook(uri.fsPath, folder, {
+                tags,
+                description
+            });
+
+            notebookTreeDataProvider.refresh();
+            vscode.window.showInformationMessage(`Notebook "${notebook.name}" added to library.`);
+        } catch (error) {
+            vscode.window.showErrorMessage(`Failed to add notebook: ${error}`);
+        }
+    });
+
+    // Command: Open Notebook
+    const openNotebookCommand = vscode.commands.registerCommand('copilot-library.openNotebook', async (item: NotebookTreeItem | NotebookMetadata) => {
+        // Handle both NotebookTreeItem and direct NotebookMetadata
+        const notebook = item instanceof NotebookTreeItem ? item.notebook : item;
+        
+        if (!notebook) {
+            vscode.window.showErrorMessage('No notebook selected.');
+            return;
+        }
+
+        try {
+            const uri = vscode.Uri.file(notebook.filePath);
+            await vscode.commands.executeCommand('vscode.open', uri);
+            
+            // Update last opened timestamp
+            notebookDataManager.updateLastOpened(notebook.id);
+        } catch (error) {
+            vscode.window.showErrorMessage(`Failed to open notebook: ${error}`);
+        }
+    });
+
+    // Command: Delete Notebook
+    const deleteNotebookCommand = vscode.commands.registerCommand('copilot-library.deleteNotebook', async (item: NotebookTreeItem) => {
+        if (!item?.notebook) {
+            vscode.window.showErrorMessage('No notebook selected.');
+            return;
+        }
+
+        const result = await vscode.window.showWarningMessage(
+            `Are you sure you want to remove "${item.notebook.name}" from the library? (The file will not be deleted)`,
+            'Remove',
+            'Cancel'
+        );
+
+        if (result === 'Remove') {
+            if (notebookDataManager.deleteNotebook(item.notebook.id)) {
+                notebookTreeDataProvider.refresh();
+                vscode.window.showInformationMessage('Notebook removed from library.');
+            } else {
+                vscode.window.showErrorMessage('Failed to remove notebook.');
+            }
+        }
+    });
+
+    // Command: Edit Notebook Metadata
+    const editNotebookMetadataCommand = vscode.commands.registerCommand('copilot-library.editNotebookMetadata', async (item: NotebookTreeItem) => {
+        if (!item?.notebook) {
+            vscode.window.showErrorMessage('No notebook selected.');
+            return;
+        }
+
+        const notebook = item.notebook;
+
+        // Edit description
+        const description = await vscode.window.showInputBox({
+            prompt: 'Edit notebook description',
+            value: notebook.description || '',
+            placeHolder: 'Enter a description for this notebook'
+        });
+
+        if (description === undefined) {
+            return; // User cancelled
+        }
+
+        // Edit tags
+        const tagsInput = await vscode.window.showInputBox({
+            prompt: 'Edit tags (comma-separated)',
+            value: notebook.tags?.join(', ') || '',
+            placeHolder: 'e.g., machine-learning, data-analysis'
+        });
+
+        if (tagsInput === undefined) {
+            return; // User cancelled
+        }
+
+        const tags = tagsInput.split(',').map(t => t.trim()).filter(Boolean);
+
+        // Update notebook
+        if (notebookDataManager.updateNotebook(notebook.id, { description, tags })) {
+            notebookTreeDataProvider.refresh();
+            vscode.window.showInformationMessage('Notebook metadata updated.');
+        } else {
+            vscode.window.showErrorMessage('Failed to update notebook metadata.');
+        }
+    });
+
+    // Command: Refresh Notebooks
+    const refreshNotebooksCommand = vscode.commands.registerCommand('copilot-library.refreshNotebooks', () => {
+        notebookTreeDataProvider.refresh();
+    });
+
+    // Command: View by Folders
+    const viewNotebooksByFoldersCommand = vscode.commands.registerCommand('copilot-library.viewNotebooksByFolders', () => {
+        notebookTreeDataProvider.setViewMode(NotebookViewMode.Folders);
+        vscode.window.showInformationMessage('Notebooks grouped by folders');
+    });
+
+    // Command: View by Languages
+    const viewNotebooksByLanguagesCommand = vscode.commands.registerCommand('copilot-library.viewNotebooksByLanguages', () => {
+        notebookTreeDataProvider.setViewMode(NotebookViewMode.Languages);
+        vscode.window.showInformationMessage('Notebooks grouped by languages');
+    });
+
+    // Command: View Recently Opened
+    const viewNotebooksByRecentlyOpenedCommand = vscode.commands.registerCommand('copilot-library.viewNotebooksByRecentlyOpened', () => {
+        notebookTreeDataProvider.setViewMode(NotebookViewMode.RecentlyOpened);
+        vscode.window.showInformationMessage('Showing recently opened notebooks');
+    });
+
+    // Command: Search Notebooks by Tags
+    const searchNotebooksByTagsCommand = vscode.commands.registerCommand('copilot-library.searchNotebooksByTags', async () => {
+        const searchTerm = await vscode.window.showInputBox({
+            prompt: 'Enter tag, keyword, or phrase to search notebooks',
+            placeHolder: 'e.g., machine-learning, tutorial, data-analysis'
+        });
+
+        if (searchTerm !== undefined) {
+            notebookTreeDataProvider.setTagSearchFilter(searchTerm);
+            notebookTreeDataProvider.setViewMode(NotebookViewMode.TagSearch);
+            
+            if (searchTerm.trim()) {
+                vscode.window.showInformationMessage(`Searching notebooks for: "${searchTerm}"`);
+            } else {
+                vscode.window.showInformationMessage('Notebook search cleared');
+            }
+        }
+    });
+
+    // Command: Create Notebook Folder
+    const createNotebookFolderCommand = vscode.commands.registerCommand('copilot-library.createNotebookFolder', async (contextItem?: any) => {
+        let parentPath: string | null = null;
+        let isSubfolderCreation = false;
+        
+        if (contextItem?.folderNode?.fullPath) {
+            const folderPath = contextItem.folderNode.fullPath;
+            if (folderPath !== 'Uncategorized') {
+                parentPath = folderPath;
+            }
+            isSubfolderCreation = true;
+        }
+        
+        let prompt: string;
+        if (isSubfolderCreation && parentPath) {
+            prompt = `Enter name for the new notebook folder inside "${parentPath}"`;
+        } else {
+            prompt = 'Enter name for the new notebook folder (will be created at root level)';
+        }
+            
+        const folderName = await vscode.window.showInputBox({
+            prompt,
+            placeHolder: 'e.g., Machine Learning, Data Analysis, Tutorials'
+        });
+
+        if (folderName?.trim()) {
+            try {
+                const fullPath = notebookDataManager.addFolder(folderName.trim(), parentPath);
+                notebookTreeDataProvider.setViewMode(NotebookViewMode.Folders);
+                notebookTreeDataProvider.refresh();
+                
+                const location = parentPath ? `inside "${parentPath}"` : 'at root level';
+                vscode.window.showInformationMessage(`Notebook folder "${fullPath}" created successfully ${location}.`);
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to create notebook folder: ${error}`);
+            }
+        }
+    });
+
+    // Command: Delete Notebook Folder
+    const deleteNotebookFolderCommand = vscode.commands.registerCommand('copilot-library.deleteNotebookFolder', async (folderItem: any) => {
+        const folderPath = folderItem?.folderNode?.fullPath;
+        
+        if (!folderPath) {
+            vscode.window.showErrorMessage('No folder selected for deletion.');
+            return;
+        }
+        
+        if (folderPath.toLowerCase() === 'uncategorized' || folderPath === '') {
+            vscode.window.showWarningMessage('Cannot delete the "Uncategorized" folder.');
+            return;
+        }
+
+        const confirmation = await vscode.window.showWarningMessage(
+            `What would you like to do with the notebook folder "${folderPath}" and all its subfolders?`,
+            { modal: true },
+            'Delete folder and remove notebooks',
+            'Delete folder, keep notebooks'
+        );
+
+        if (confirmation) {
+            try {
+                const deleteNotebooks = confirmation === 'Delete folder and remove notebooks';
+                const result = notebookDataManager.deleteFolder(folderPath, deleteNotebooks);
+
+                notebookTreeDataProvider.refresh();
+                
+                if (deleteNotebooks) {
+                    vscode.window.showInformationMessage(
+                        `Notebook folder "${folderPath}" and ${result.deletedCount} notebook(s) removed.`
+                    );
+                } else {
+                    vscode.window.showInformationMessage(
+                        `Notebook folder "${folderPath}" deleted. ${result.movedCount} notebook(s) moved to "Uncategorized".`
+                    );
+                }
+            } catch (error) {
+                vscode.window.showErrorMessage(`Failed to delete notebook folder: ${error}`);
+            }
+        }
+    });
+
     // Register enhanced Copilot commands
     copilotEnhancedCommands.registerCommands(context);
 
@@ -921,7 +1227,19 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
         findSimilarCommand,
         searchStatsCommand,
         showStorageLocationCommand,
+        addNotebookCommand,
+        openNotebookCommand,
+        deleteNotebookCommand,
+        editNotebookMetadataCommand,
+        refreshNotebooksCommand,
+        viewNotebooksByFoldersCommand,
+        viewNotebooksByLanguagesCommand,
+        viewNotebooksByRecentlyOpenedCommand,
+        searchNotebooksByTagsCommand,
+        createNotebookFolderCommand,
+        deleteNotebookFolderCommand,
         treeView,
+        notebookTreeView,
         tabViewRegistration,
         // Dispose chat participant when extension deactivates
         { dispose: () => copilotChatProvider.dispose() }
@@ -934,6 +1252,7 @@ ${searchManager.getAvailableEngines().map(engine => '• ' + engine.name + ': ' 
                 // Handle storage path changes
                 if (e.affectsConfiguration('copilotLibrary.storagePath')) {
                     await trainingDataManager.handleStoragePathChange();
+                    notebookDataManager.handleStoragePathChange();
                 }
                 
                 // Handle chat participant configuration changes

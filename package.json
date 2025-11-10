@@ -149,6 +149,61 @@
         "command": "copilot-library.implementThis", 
         "title": "Implement This Feature",
         "icon": "$(rocket)"
+      },
+      {
+        "command": "copilot-library.addNotebook",
+        "title": "Add Notebook to Library",
+        "icon": "$(notebook)"
+      },
+      {
+        "command": "copilot-library.openNotebook",
+        "title": "Open Notebook",
+        "icon": "$(notebook)"
+      },
+      {
+        "command": "copilot-library.deleteNotebook",
+        "title": "Delete Notebook from Library",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "copilot-library.editNotebookMetadata",
+        "title": "Edit Notebook Metadata",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "copilot-library.refreshNotebooks",
+        "title": "Refresh Notebooks",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "copilot-library.viewNotebooksByFolders",
+        "title": "View by Folders",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "copilot-library.viewNotebooksByLanguages",
+        "title": "View by Languages",
+        "icon": "$(symbol-class)"
+      },
+      {
+        "command": "copilot-library.viewNotebooksByRecentlyOpened",
+        "title": "View Recently Opened",
+        "icon": "$(history)"
+      },
+      {
+        "command": "copilot-library.searchNotebooksByTags",
+        "title": "Search Notebooks",
+        "icon": "$(search)"
+      },
+      {
+        "command": "copilot-library.createNotebookFolder",
+        "title": "Create Notebook Folder",
+        "icon": "$(add)"
+      },
+      {
+        "command": "copilot-library.deleteNotebookFolder",
+        "title": "Delete Notebook Folder",
+        "icon": "$(trash)"
       }
     ],
     "submenus": [
@@ -160,58 +215,63 @@
     "menus": {
       "editor/context": [
         {
-          "when": "editorHasSelection",
           "submenu": "copilot-library-submenu",
-          "group": "training-data"
+          "group": "copilot-library"
         }
       ],
       "editor/title/context": [
         {
           "submenu": "copilot-library-submenu",
-          "group": "training-data"
+          "group": "copilot-library"
         }
       ],
       "explorer/context": [
         {
           "when": "!explorerResourceIsFolder",
           "submenu": "copilot-library-submenu",
-          "group": "training-data"
+          "group": "copilot-library"
         }
       ],
       "copilot-library-submenu": [
         {
           "when": "editorHasSelection",
           "command": "copilot-library.addCorrectSnippet",
-          "group": "1_snippet"
+          "group": "1_training"
         },
         {
           "when": "editorHasSelection",
           "command": "copilot-library.addIncorrectSnippet",
-          "group": "2_snippet"
+          "group": "1_training"
         },
         {
-          "when": "!editorHasSelection && activeEditor",
+          "when": "!editorHasSelection && activeEditor && resourceExtname != .ipynb && resourceExtname != .jl && resourceExtname != .r && resourceExtname != .rmd && resourceExtname != .qmd",
           "command": "copilot-library.addCorrectSnippet",
-          "group": "1_snippet"
+          "group": "1_training"
         },
         {
-          "when": "!editorHasSelection && activeEditor",
+          "when": "!editorHasSelection && activeEditor && resourceExtname != .ipynb && resourceExtname != .jl && resourceExtname != .r && resourceExtname != .rmd && resourceExtname != .qmd",
           "command": "copilot-library.addIncorrectSnippet",
-          "group": "2_snippet"
+          "group": "1_training"
         },
         {
-          "when": "!activeEditor",
+          "when": "!activeEditor && resourceExtname != .ipynb && resourceExtname != .jl && resourceExtname != .r && resourceExtname != .rmd && resourceExtname != .qmd",
           "command": "copilot-library.addCorrectSnippetFromFile",
-          "group": "1_snippet"
+          "group": "1_training"
         },
         {
-          "when": "!activeEditor",
+          "when": "!activeEditor && resourceExtname != .ipynb && resourceExtname != .jl && resourceExtname != .r && resourceExtname != .rmd && resourceExtname != .qmd",
           "command": "copilot-library.addIncorrectSnippetFromFile",
-          "group": "2_snippet"
+          "group": "1_training"
         },
         {
+          "when": "editorHasSelection || (resourceExtname != .ipynb && resourceExtname != .jl && resourceExtname != .r && resourceExtname != .rmd && resourceExtname != .qmd)",
           "command": "copilot-library.addToExistingRecord",
-          "group": "3_existing"
+          "group": "1_training"
+        },
+        {
+          "when": "!editorHasSelection && (resourceExtname == .ipynb || resourceExtname == .jl || resourceExtname == .r || resourceExtname == .rmd || resourceExtname == .qmd)",
+          "command": "copilot-library.addNotebook",
+          "group": "2_notebook"
         }
       ],
       "view/title": [
@@ -242,7 +302,17 @@
         },
         {
           "command": "copilot-library.createFolder",
-          "when": "view == snippetLibraryView && snippetLibraryView.viewMode == folders",
+          "when": "view == snippetLibraryView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "copilot-library.refreshNotebooks",
+          "when": "view == notebooksView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "copilot-library.createNotebookFolder",
+          "when": "view == notebooksView",
           "group": "navigation@2"
         }
       ],
@@ -282,6 +352,32 @@
           "command": "copilot-library.deleteFolder",
           "when": "view == snippetLibraryView && viewItem == folderGroup",
           "group": "inline"
+        },
+        {
+          "command": "copilot-library.openNotebook",
+          "when": "view == notebooksView && viewItem == notebook",
+          "group": "inline@1"
+        },
+        {
+          "command": "copilot-library.editNotebookMetadata",
+          "when": "view == notebooksView && viewItem == notebook",
+          "group": "1_edit"
+        },
+        {
+          "command": "copilot-library.deleteNotebook",
+          "when": "view == notebooksView && viewItem == notebook",
+          "group": "inline@2"
+        },
+        {
+          "command": "copilot-library.createNotebookFolder",
+          "when": "view == notebooksView && viewItem == notebookFolder",
+          "group": "inline",
+          "title": "Create Subfolder"
+        },
+        {
+          "command": "copilot-library.deleteNotebookFolder",
+          "when": "view == notebooksView && viewItem == notebookFolder",
+          "group": "inline"
         }
       ]
     },
@@ -308,6 +404,12 @@
           "name": "Training Records",
           "when": "workspaceFolderCount != 0",
           "icon": "$(database)"
+        },
+        {
+          "id": "notebooksView",
+          "name": "Notebooks",
+          "when": "workspaceFolderCount != 0",
+          "icon": "$(notebook)"
         }
       ]
     },
